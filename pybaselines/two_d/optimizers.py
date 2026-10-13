@@ -237,9 +237,20 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
         fit_data = data
         params = {}
         has_mask = self.mask is not None
+        if has_mask:
+            unsorted_mask = _sort_array2d(self.mask, self._inverted_order)
         for i, axis in enumerate(axes):
+            axis_data = (self.x, self.z)[axis]
+            if self._sort_order is not None:
+                if isinstance(self._sort_order, tuple):
+                    inverted_order = self._inverted_order[axis]
+                    if inverted_order is not Ellipsis:
+                        axis_data = axis_data[inverted_order.ravel()]
+                elif axis == 0:
+                    axis_data = axis_data[self._inverted_order]
             fitter = Baseline(
-                (self.x, self.z)[axis], check_finite=self._check_finite, assume_sorted=True,
+                axis_data, check_finite=self._check_finite,
+                assume_sorted=self._sort_order is None,
                 output_dtype=self._dtype, strict_mask=self._strict_mask
             )
             fitter.banded_solver = self.banded_solver
@@ -253,7 +264,7 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
             partial_baseline = np.zeros(self._shape)
             for index in indices:
                 if has_mask:
-                    fitter.mask = self.mask[index]
+                    fitter.mask = unsorted_mask[index]
                 partial_baseline[index], method_params = baseline_func(
                     fit_data[index], **method_kwargs[i]
                 )
