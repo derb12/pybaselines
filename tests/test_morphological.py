@@ -12,6 +12,7 @@ from unittest import mock
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
+from scipy.ndimage import grey_erosion, grey_opening
 
 from pybaselines import _banded_utils, morphological
 
@@ -154,6 +155,16 @@ class TestMorMol(IterativeMorphologicalTester):
                 self.y, half_window=half_window, smooth_half_window=smooth_half_window
             )[0]
             assert_allclose(output, no_smooth_output, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize('method, operation', [
+    (morphological.rolling_ball, grey_opening), (morphological.mwmv, grey_erosion)
+])
+def test_zero_smoothing_preserves_small_values(method, operation):
+    """A moving average of width one can lose small values after a large step."""
+    data = np.repeat([1e16, 1.0], 5)
+    baseline, _ = method(data, half_window=2, smooth_half_window=0)
+    np.testing.assert_array_equal(baseline, operation(data, size=5))
 
 
 class TestRollingBall(MorphologicalTester):

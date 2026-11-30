@@ -11,7 +11,8 @@ import warnings
 
 import numpy as np
 from scipy.ndimage import (
-    grey_dilation, grey_erosion, grey_opening, convolve as convolve_ndimage, convolve1d
+    grey_dilation, grey_erosion, grey_opening, convolve as convolve_ndimage, convolve1d,
+    uniform_filter1d
 )
 from scipy.signal import convolve
 from scipy.special import binom
@@ -22,7 +23,8 @@ from ._banded_utils import difference_matrix as _difference_matrix
 from ._compat import jit
 from ._spline_utils import PSpline, SplineBasis
 from ._validation import (
-    _check_array, _check_optional_array, _check_scalar, _get_row_col_values, _yx_arrays
+    _check_array, _check_half_window, _check_optional_array, _check_scalar, _get_row_col_values,
+    _yx_arrays
 )
 
 
@@ -338,6 +340,33 @@ def pad_edges(data, pad_length, mode='extrapolate',
         padded_data = np.pad(y, pad_length, mode, **pad_kwargs)
 
     return padded_data
+
+
+def _padded_moving_average(data, half_window, **pad_kwargs):
+    """
+    Apply a centered moving average to a padded 1D signal.
+
+    Parameters
+    ----------
+    data : numpy.ndarray
+        The input signal.
+    half_window : int
+        Number of neighboring samples on either side of the center.
+    **pad_kwargs
+        Options for :func:`.pad_edges`.
+
+    Returns
+    -------
+    numpy.ndarray
+        The smoothed signal, or the input signal when `half_window` is zero.
+
+    """
+    half_window = _check_half_window(half_window, allow_zero=True)
+    if half_window == 0:
+        return data
+
+    padded = pad_edges(data, half_window, **pad_kwargs)
+    return uniform_filter1d(padded, 2 * half_window + 1)[half_window:-half_window]
 
 
 def _extrapolate2d(y, total_padding, extrapolate_window=None):

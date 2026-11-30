@@ -61,7 +61,7 @@ from ._weighting import _safe_std_mean
 from .results import WhittakerResult
 from .utils import (
     _MIN_FLOAT, ParameterWarning, _convert_coef, _interp_inplace, gaussian, estimate_window,
-    pad_edges, relative_difference
+    _padded_moving_average, pad_edges, relative_difference
 )
 
 
@@ -159,10 +159,9 @@ class _Classification(_Algorithm):
 
         rough_baseline = _averaged_interp(self.x, y, mask, interp_half_window)
         pad_kwargs = pad_kwargs if pad_kwargs is not None else {}
-        baseline = uniform_filter1d(
-            pad_edges(rough_baseline, smooth_half_window, **pad_kwargs, **kwargs),
-            2 * smooth_half_window + 1
-        )[smooth_half_window:self._size + smooth_half_window]
+        baseline = _padded_moving_average(
+            rough_baseline, smooth_half_window, **pad_kwargs, **kwargs
+        )
 
         return baseline, {'mask': mask}
 
@@ -268,10 +267,7 @@ class _Classification(_Algorithm):
         if smooth_half_window is None:
             smooth_half_window = ceil(self._size / 256)
         pad_kwargs = pad_kwargs if pad_kwargs is not None else {}
-        smooth_y = uniform_filter1d(
-            pad_edges(y, smooth_half_window, **pad_kwargs, **kwargs),
-            2 * smooth_half_window + 1
-        )[smooth_half_window:self._size + smooth_half_window]
+        smooth_y = _padded_moving_average(y, smooth_half_window, **pad_kwargs, **kwargs)
         power = np.gradient(smooth_y)**2
         mask = _refine_mask(_iter_threshold(power, num_std), min_length)
         np.logical_and(mask, weight_array, out=mask)
@@ -399,10 +395,9 @@ class _Classification(_Algorithm):
 
         rough_baseline = _averaged_interp(self.x, y, mask, interp_half_window)
         pad_kwargs = pad_kwargs if pad_kwargs is not None else {}
-        baseline = uniform_filter1d(
-            pad_edges(rough_baseline, smooth_half_window, **pad_kwargs, **kwargs),
-            2 * smooth_half_window + 1
-        )[smooth_half_window:self._size + smooth_half_window]
+        baseline = _padded_moving_average(
+            rough_baseline, smooth_half_window, **pad_kwargs, **kwargs
+        )
 
         return baseline, {'mask': mask}
 
@@ -548,10 +543,9 @@ class _Classification(_Algorithm):
         # reference did not discuss smoothing, but include to be consistent with
         # other classification functions
         pad_kwargs = pad_kwargs if pad_kwargs is not None else {}
-        baseline = uniform_filter1d(
-            pad_edges(rough_baseline, smooth_half_window, **pad_kwargs, **kwargs),
-            2 * smooth_half_window + 1
-        )[smooth_half_window:self._size + smooth_half_window]
+        baseline = _padded_moving_average(
+            rough_baseline, smooth_half_window, **pad_kwargs, **kwargs
+        )
 
         return baseline, {'mask': mask}
 

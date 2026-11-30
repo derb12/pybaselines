@@ -9,14 +9,15 @@ Created on March 5, 2021
 import warnings
 
 import numpy as np
-from scipy.ndimage import grey_closing, grey_erosion, grey_opening, uniform_filter1d
+from scipy.ndimage import grey_closing, grey_erosion, grey_opening
 
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._nd.morphological import _MorphologicalNDMixin
 from ._validation import _check_lam, _check_half_window
 from .results import PSplineResult, WhittakerResult
 from .utils import (
-    _avg_opening, _mollifier_kernel, _sort_array, pad_edges, padded_convolve, relative_difference
+    _avg_opening, _mollifier_kernel, _padded_moving_average, _sort_array, pad_edges,
+    padded_convolve, relative_difference
 )
 
 
@@ -535,10 +536,7 @@ class _Morphological(_Algorithm, _MorphologicalNDMixin):
 
         rough_baseline = grey_opening(y, 2 * half_wind + 1)
         pad_kws = pad_kwargs if pad_kwargs is not None else {}
-        baseline = uniform_filter1d(
-            pad_edges(rough_baseline, smooth_half_window, **pad_kws),
-            2 * smooth_half_window + 1
-        )[smooth_half_window:self._size + smooth_half_window]
+        baseline = _padded_moving_average(rough_baseline, smooth_half_window, **pad_kws)
 
         return baseline, {'half_window': half_wind}
 
@@ -599,10 +597,7 @@ class _Morphological(_Algorithm, _MorphologicalNDMixin):
 
         rough_baseline = grey_erosion(y, 2 * half_wind + 1)
         pad_kws = pad_kwargs if pad_kwargs is not None else {}
-        baseline = uniform_filter1d(
-            pad_edges(rough_baseline, smooth_half_window, **pad_kws),
-            2 * smooth_half_window + 1
-        )[smooth_half_window:self._size + smooth_half_window]
+        baseline = _padded_moving_average(rough_baseline, smooth_half_window, **pad_kws)
 
         return baseline, {'half_window': half_wind}
 
