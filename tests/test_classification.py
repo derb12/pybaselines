@@ -366,6 +366,20 @@ class TestDietrich(ClassificationTester, ConvergenceMixin):
 
         assert params['tol_history'].size == max_iter - 1
 
+    def test_iter_replaces_interpolated_peak_regions(self):
+        """Ensures polynomial iterations replace peak sections rather than baseline points."""
+        x = np.linspace(-1, 1, 200)
+        true_baseline = 5.0 * x**2
+        peak = np.where(np.abs(x) < 0.25, 20.0 * (1.0 - (x / 0.25)**2)**2, 0.0)
+        y = true_baseline + peak
+
+        baseline, params = classification.dietrich(
+            y, x, smooth_half_window=1, interp_half_window=0, poly_order=2,
+            max_iter=100, tol=1e-8, min_length=5
+        )
+        assert params['success']
+        assert_allclose(baseline, true_baseline, rtol=1e-6, atol=1e-6)
+
 
 class TestStdDistribution(ClassificationTester):
     """Class for testing std_distribution baseline."""

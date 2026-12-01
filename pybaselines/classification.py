@@ -289,7 +289,7 @@ class _Classification(_Algorithm):
                 tol_history = np.empty(max_iter - 1)
                 success = False
                 for i in range(max_iter - 1):
-                    rough_baseline[mask] = baseline[mask]
+                    rough_baseline[~mask] = baseline[~mask]
                     coef = pseudo_inverse @ rough_baseline
                     baseline = self._polynomial.vandermonde @ coef
                     calc_difference = relative_difference(old_coef, coef)
