@@ -9,6 +9,7 @@ Created on January 8, 2026
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
+from scipy.interpolate import BSpline
 from scipy.sparse import kron
 from scipy.sparse.linalg import factorized
 
@@ -261,7 +262,7 @@ def test_pspline_effective_dimension(data_fixture, num_knots, spline_degree, dif
     weights = np.clip(weights, 0, 1).astype(float)
 
     knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    basis = BSpline.design_matrix(x, knots, spline_degree)
     num_bases = basis.shape[1]
     penalty_matrix = _banded_utils.diff_penalty_matrix(num_bases, diff_order=diff_order)
 
@@ -364,10 +365,10 @@ def test_pspline_two_d_effective_dimension(data_fixture2d, num_knots, spline_deg
     ) = get_2dspline_inputs(num_knots, spline_degree, lam, diff_order)
 
     knots_r = _spline_utils._spline_knots(x, num_knots_r, spline_degree_r, True)
-    basis_r = _spline_utils._spline_basis(x, knots_r, spline_degree_r)
+    basis_r = BSpline.design_matrix(x, knots_r, spline_degree_r)
 
     knots_c = _spline_utils._spline_knots(z, num_knots_c, spline_degree_c, True)
-    basis_c = _spline_utils._spline_basis(z, knots_c, spline_degree_c)
+    basis_c = BSpline.design_matrix(z, knots_c, spline_degree_c)
 
     num_bases = (basis_r.shape[1], basis_c.shape[1])
     weights = np.random.default_rng(0).normal(0.8, 0.05, y.shape)

@@ -11,6 +11,7 @@ from unittest import mock
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
+from scipy.interpolate import BSpline
 from scipy.linalg import cholesky_banded
 from scipy.sparse.linalg import spsolve
 
@@ -268,7 +269,7 @@ def test_lower_to_full(data_fixture, num_knots, spline_degree):
     weights = np.clip(weights, 0, 1)
 
     knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    basis = BSpline.design_matrix(x, knots, spline_degree)
 
     BTWB_full = _banded_utils._sparse_to_banded(basis.T @ diags(weights, format='csr') @ basis)[0]
     BTWB_lower = BTWB_full[len(BTWB_full) // 2:]

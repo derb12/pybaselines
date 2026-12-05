@@ -7,10 +7,11 @@ Created on April 25, 2023
 """
 
 import numpy as np
+from scipy.interpolate import BSpline
 from scipy.sparse import kron
 
 from .._compat import csr_object
-from .._spline_utils import _spline_basis, _spline_knots
+from .._spline_utils import _spline_knots
 from .._validation import _check_array, _check_scalar_variable
 from ._whittaker_utils import PenalizedSystem2D, _face_splitting
 
@@ -86,10 +87,10 @@ class SplineBasis2D:
         )
 
         self.knots_r = _spline_knots(self.x, self.num_knots[0], self.spline_degree[0], True)
-        self.basis_r = _spline_basis(self.x, self.knots_r, self.spline_degree[0])
+        self.basis_r = BSpline.design_matrix(self.x, self.knots_r, self.spline_degree[0])
 
         self.knots_c = _spline_knots(self.z, self.num_knots[1], self.spline_degree[1], True)
-        self.basis_c = _spline_basis(self.z, self.knots_c, self.spline_degree[1])
+        self.basis_c = BSpline.design_matrix(self.z, self.knots_c, self.spline_degree[1])
 
         self._num_bases = (self.basis_r.shape[1], self.basis_c.shape[1])
         # TODO how much time is save by precomputaing G_r and G_c rather than computing

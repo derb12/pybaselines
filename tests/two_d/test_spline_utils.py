@@ -45,10 +45,10 @@ def test_pspline_solve(data_fixture2d, num_knots, spline_degree, diff_order, lam
     ) = get_2dspline_inputs(num_knots, spline_degree, lam, diff_order)
 
     knots_r = _spline_utils._spline_knots(x, num_knots_r, spline_degree_x, True)
-    basis_r = _spline_utils._spline_basis(x, knots_r, spline_degree_x)
+    basis_r = interpolate.BSpline.design_matrix(x, knots_r, spline_degree_x)
 
     knots_c = _spline_utils._spline_knots(z, num_knots_c, spline_degree_z, True)
-    basis_c = _spline_utils._spline_basis(z, knots_c, spline_degree_z)
+    basis_c = interpolate.BSpline.design_matrix(z, knots_c, spline_degree_z)
 
     num_bases = (basis_r.shape[1], basis_c.shape[1])
     weights = np.random.default_rng(0).normal(0.8, 0.05, y.size)
@@ -99,10 +99,10 @@ def test_pspline_factorized_solve(data_fixture2d, num_knots, spline_degree, diff
     ) = get_2dspline_inputs(num_knots, spline_degree, lam, diff_order)
 
     knots_r = _spline_utils._spline_knots(x, num_knots_r, spline_degree_x, True)
-    basis_r = _spline_utils._spline_basis(x, knots_r, spline_degree_x)
+    basis_r = interpolate.BSpline.design_matrix(x, knots_r, spline_degree_x)
 
     knots_c = _spline_utils._spline_knots(z, num_knots_c, spline_degree_z, True)
-    basis_c = _spline_utils._spline_basis(z, knots_c, spline_degree_z)
+    basis_c = interpolate.BSpline.design_matrix(z, knots_c, spline_degree_z)
 
     num_bases = (basis_r.shape[1], basis_c.shape[1])
     weights = np.random.default_rng(0).normal(0.8, 0.05, y.size)
@@ -153,10 +153,10 @@ def test_pspline_direct_solve(data_fixture2d, num_knots, spline_degree, diff_ord
     ) = get_2dspline_inputs(num_knots, spline_degree, lam, diff_order)
 
     knots_r = _spline_utils._spline_knots(x, num_knots_r, spline_degree_x, True)
-    basis_r = _spline_utils._spline_basis(x, knots_r, spline_degree_x)
+    basis_r = interpolate.BSpline.design_matrix(x, knots_r, spline_degree_x)
 
     knots_c = _spline_utils._spline_knots(z, num_knots_c, spline_degree_z, True)
-    basis_c = _spline_utils._spline_basis(z, knots_c, spline_degree_z)
+    basis_c = interpolate.BSpline.design_matrix(z, knots_c, spline_degree_z)
 
     num_bases = (basis_r.shape[1], basis_c.shape[1])
     weights = np.random.default_rng(0).normal(0.8, 0.05, y.size)
@@ -205,10 +205,10 @@ def test_pspline_setup(data_fixture2d, num_knots, spline_degree, diff_order, lam
     ) = get_2dspline_inputs(num_knots, spline_degree, lam, diff_order)
 
     knots_r = _spline_utils._spline_knots(x, num_knots_r, spline_degree_x, True)
-    basis_r = _spline_utils._spline_basis(x, knots_r, spline_degree_x)
+    basis_r = interpolate.BSpline.design_matrix(x, knots_r, spline_degree_x)
 
     knots_c = _spline_utils._spline_knots(z, num_knots_c, spline_degree_z, True)
-    basis_c = _spline_utils._spline_basis(z, knots_c, spline_degree_z)
+    basis_c = interpolate.BSpline.design_matrix(z, knots_c, spline_degree_z)
 
     num_bases = (basis_r.shape[1], basis_c.shape[1])
 
