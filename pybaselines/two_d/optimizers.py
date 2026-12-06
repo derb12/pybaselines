@@ -275,7 +275,7 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
         Optimizes the regularization parameters for penalized least squares methods.
 
         Uses various optimization metrics to select the optimal `lam` values
-        for all Whittaker-smoothing or penalized spline methods in pybaselines.
+        for all Whittaker smoothing or penalized spline methods in pybaselines.
 
         Parameters
         ----------
