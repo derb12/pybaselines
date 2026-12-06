@@ -1386,36 +1386,6 @@ def _get_rng(rng):
     return output
 
 
-def _masked_matvec(A, v, mask):
-    """
-    Performs matrix-vector multiplication of ``A @ v`` and removes all regions affected by a mask.
-
-    Parameters
-    ----------
-    A : numpy.ndarray or scipy.sparse.spmatrix or scipy.sparse.sparray, shape (M, N)
-        The matrix.
-    v : numpy.ndarray, shape (N,)
-        The vector.
-    mask : numpy.ndarray, shape(N,)
-        The mask of `v`, with True values indicating the matching index in `v` is invalid.
-
-    Returns
-    -------
-    output : numpy.ndarray, shape (N,)
-        The result of ``A @ v``, with all indices affected by the input `mask` set to 0.
-
-    Notes
-    -----
-    Sets masked region in `v` to NaN to allow removing all regions in the output where the mask
-    propagates. Note that using 0 instead of NaN as the fill value before performing ``A @ v``
-    does not work the same.
-
-    """
-    output = A @ np.where(mask, np.nan, v)
-    output[np.isnan(output)] = 0
-    return output
-
-
 def _masked_convolve(y, kernel, mask, fill_nan=False):
     """
     Convolves and fills masked values with kernel interpolation.
@@ -1498,3 +1468,55 @@ def _masked_convolve(y, kernel, mask, fill_nan=False):
             )
 
     return result
+
+
+def _wrss(residual, weights=None):
+    """
+    Calculates the weighted sum of squared residuals.
+
+    Parameters
+    ----------
+    residual : numpy.ndarray, shape (M,) or (M, N)
+        The residual array. Must only be 1D or 2D.
+    weights : numpy.ndarray, shape (M,) or (M, N), optional
+        The weights. Default is None, which is equivalent to all weights equal to 1. If
+        given, shape must match `residual`.
+
+    Returns
+    -------
+    resid_sum_sq : float
+        The weighted residual sum of squares.
+
+    Raises
+    ------
+    ValueError
+        Raised if `residual` and `weights` do not have the same shape or if the
+        input has more than two dimensions.
+
+    Notes
+    -----
+    Uses the definition of weighted sum of squared residuals corresponding to
+    ``sum(weights * residual**2)``.
+
+    """
+    resid_dims = residual.ndim
+    no_weights = weights is None
+    if not no_weights and residual.shape != weights.shape:
+        raise ValueError(
+            f'residual and weights have different shapes: {residual.shape} and {weights.shape}'
+        )
+    if resid_dims > 2:
+        # artificial limitation, but shouldn't expect > 2d inputs within pybaselines
+        raise ValueError(f'only 1 and 2 dimensional arrays are supported, instead got {resid_dims}')
+
+    if resid_dims == 1:
+        resid_sum_sq = residual @ residual if no_weights else weights @ residual**2
+    else:
+        # compared to (weights * residual**2).sum(), einsum uses less memory and
+        # is faster for large inputs; also faster than raveled weights @ residual**2
+        if no_weights:
+            resid_sum_sq = np.einsum('ij,ij->', residual, residual)
+        else:
+            resid_sum_sq = np.einsum('ij,ij,ij->', weights, residual, residual)
+
+    return resid_sum_sq

@@ -7,7 +7,9 @@ Created on March 20, 2021
 """
 
 import numpy as np
+from numpy.testing import assert_allclose
 import pytest
+from scipy.sparse import SparseEfficiencyWarning
 
 from pybaselines.two_d import whittaker
 
@@ -61,6 +63,24 @@ class EigenvalueMixin:
         """Tests thread safety using SVD solver and analytical solution."""
         # set tol to higher values to reduce overall computation time
         super().test_threading(num_eigens=num_eigens, tol=1e-1)
+
+    def test_coef_recreation(self):
+        """Ensures the system's coefficients can reproduce the calculated baseline.
+
+        If data was scaled internally without modifying output coefficients, then could
+        cause downstream issues when later using those coefficients.
+
+        """
+        num_eigens = (5, 10)
+        baseline, params = self.class_func(
+            data=self.y, num_eigens=num_eigens, **self.kwargs, return_dof=True
+        )
+        system = params['result']._penalized_object
+
+        assert system.coef.ndim == 1
+        eigen_recreation = (system.basis @ system.coef).reshape(baseline.shape)
+
+        assert_allclose(eigen_recreation, baseline, rtol=1e-10, atol=1e-10)
 
 
 class TestAsLS(EigenvalueMixin, WhittakerTester):
@@ -166,6 +186,19 @@ class TestDrPLS(WhittakerTester):
     def test_diff_orders(self, diff_order):
         """Ensure that other difference orders work."""
         self.class_func(self.y, diff_order=diff_order)
+
+    # remove once min scipy version is >= v1.12; likely pybaselines v1.4
+    @ensure_deprecation(1, 4)
+    @pytest.mark.filterwarnings('ignore', category=SparseEfficiencyWarning)
+    @pytest.mark.parametrize('use_nan', (True, False))
+    def test_masking(self, use_nan):
+        """Shim to ignore SparseEfficiencyWarning during the ``W @ P`` calc with a mask.
+
+        The warning is only emitted when using sparse matrices, so can remove this once the
+        lowest supported SciPy version is v1.12.
+
+        """
+        super().test_masking(use_nan)
 
 
 class TestIArPLS(EigenvalueMixin, WhittakerTester):

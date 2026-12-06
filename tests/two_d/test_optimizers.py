@@ -6,11 +6,13 @@ Created on January 14, 2024
 
 """
 
+from pathlib import Path
+
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
-from pybaselines import utils
+from pybaselines import utils, Baseline
 from pybaselines.two_d import optimizers, polynomial
 
 from ..base_tests import BaseTester2D, InputWeightsMixin
@@ -126,6 +128,44 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
         """Ensures an error is raised if the input has the shape (M, N)."""
         with pytest.raises(ValueError, match='the input data must'):
             self.class_func(np.arange(self.y[0].size).reshape(self.y.shape[-2:]))
+
+    @pytest.mark.parametrize('average_dataset', (True, False))
+    @pytest.mark.parametrize('use_mask', (True, False))
+    def test_replicate_data(self, average_dataset, use_mask):
+        """Ensures logic within collab_pls by fitting several of the same data.
+
+        Whether average_dataset is True or False, fitting repeats of the same data should
+        result in collab_pls producing the same fit as simply calling the underlying method.
+
+        Note that TestCollabPLS technically already uses repeated y-datasets for self.y, but set
+        the repeated y in this test in case the setup ever changes.
+
+        """
+        repeats = 5
+        multi_y = np.repeat(self.y[0][None, :], repeats, axis=0)
+        if use_mask:
+            mask = np.zeros_like(self.y[0], dtype=bool)
+            mask[5:10, 3:8] = True
+        else:
+            mask = None
+        fitter = self.algorithm_base(mask=mask)
+
+        fit, params = fitter.collab_pls(
+            multi_y, average_dataset=average_dataset, method='asls'
+        )
+        fit_single, params_single = fitter.asls(self.y[0])
+
+        assert_allclose(
+            fit, np.repeat(fit_single[None, :], repeats, axis=0), atol=1e-15, rtol=1e-15
+        )
+        assert_allclose(
+            params['average_weights'], params_single['weights'], atol=1e-15, rtol=1e-15
+        )
+        assert_allclose(
+            params['method_params']['weights'],
+            np.repeat(params_single['weights'][None, :], repeats, axis=0),
+            atol=1e-15, rtol=1e-15
+        )
 
 
 @pytest.mark.parametrize(
@@ -313,6 +353,7 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
 
     func_name = 'individual_axes'
     checked_keys = ()
+    supports_mask = True
 
     @pytest.mark.parametrize('axes', (0, 1, [0], [1], (0, 1), [1, 0]))
     def test_output(self, axes):
@@ -433,3 +474,308 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
             self.class_func(data=self.y, axes=[0, 0])
         with pytest.raises(ValueError, match='Fitting the same axis twice'):
             self.class_func(data=self.y, axes=[1, 1])
+
+    def test_too_many_axis_fails(self):
+        """Ensures an error is raised if input axes is more than length 2."""
+        with pytest.raises(ValueError, match='desired length was 2 but instead got 3'):
+            self.class_func(data=self.y, axes=[0, 1, 2])
+
+    @pytest.mark.parametrize('axes', (0, 1, (0, 1)))
+    @pytest.mark.parametrize('use_mask', (True, False))
+    def test_logic(self, axes, use_mask):
+        """Ensures logic within individual_axes by fitting each row and column.
+
+        Also ensures masks are correctly used.
+
+        """
+        x = np.linspace(0, 100, 30)
+        z = np.linspace(0, 50, 20)
+        X, Z = np.meshgrid(x, z, indexing='ij')
+        y = (
+            0.01 * X + 0.05 * Z
+            + utils.gaussian(X, center=20) + utils.gaussian(Z, center=30)
+            + np.random.default_rng(0).normal(0, 0.05, X.shape)
+        )
+        if use_mask:
+            mask = np.zeros_like(y, dtype=bool)
+            mask[5:10, 3:8] = True
+        else:
+            mask = None
+
+        # use modpoly so that fits depend on x and z values
+        fit, params = self.algorithm_base(x, z, mask=mask).individual_axes(
+            y, axes=axes, method='modpoly'
+        )
+
+        if isinstance(axes, int):
+            fit_rows = axes == 1
+            fit_cols = axes == 0
+        else:
+            fit_cols = 0 in axes
+            fit_rows = 1 in axes
+
+        # fit order matters; test case uses (0, 1), meaning fit along rows first (i.e. each column),
+        # then columns
+        individual_fits = np.zeros_like(y)
+        if fit_cols:
+            fitter = Baseline(x)
+            for i, col in enumerate(y.T):
+                if use_mask:
+                    fitter.mask = mask[:, i]
+                individual_fits[:, i] += fitter.modpoly(col)[0]
+
+        if fit_rows:
+            fitter = Baseline(z)
+            for i, row in enumerate(y - individual_fits):
+                if use_mask:
+                    fitter.mask = mask[i]
+                individual_fits[i] += fitter.modpoly(row)[0]
+
+        assert_allclose(fit, individual_fits, atol=1e-15, rtol=1e-15)
+
+
+class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
+    """Class for testing optimize_pls baseline."""
+
+    func_name = "optimize_pls"
+    checked_keys = ('optimal_parameter', 'metric')
+    # will need to change checked_keys if default method is changed
+    checked_method_keys = ('weights', 'tol_history', 'result', 'success')
+    # by default only run a few optimization steps
+    required_kwargs = {'min_value': 2, 'max_value': 3.1}
+
+    @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-curve', 'GCV'))
+    def test_output(self, opt_method):
+        """Ensures correct output parameters for different optimization methods."""
+        if opt_method in ('GCV',):
+            additional_keys = ['edf', 'wrss']
+        else:
+            additional_keys = ['penalty_rows', 'penalty_columns', 'fidelity']
+        super().test_output(
+            additional_keys=additional_keys, opt_method=opt_method
+        )
+
+    @pytest.mark.parametrize(
+        'method',
+        (
+            'asls', 'iasls', 'drpls', 'aspls', 'pspline_asls', 'pspline_iasls',
+        )
+    )
+    @pytest.mark.parametrize('opt_method', ('U-Curve', 'GCV'))
+    def test_all_methods(self, method, opt_method):
+        """Tests some methods that should work with optimize_pls."""
+        output = self.class_func(
+            self.y, method=method, opt_method=opt_method, **self.kwargs, method_kwargs={'tol': 1e-1}
+        )
+        if 'weights' in output[1]['method_params']:
+            assert self.y.shape == output[1]['method_params']['weights'].shape
+        elif 'alpha' in output[1]['method_params']:
+            assert self.y.shape == output[1]['method_params']['alpha'].shape
+
+        if opt_method == 'GCV':
+            keys = ('wrss', 'edf')
+        else:
+            keys = ('fidelity', 'penalty_rows', 'penalty_columns')
+        for key in keys + ('metric',):
+            assert isinstance(output[1][key], np.ndarray)
+            assert output[1][key].ndim == 2
+
+        assert isinstance(output[1]['optimal_parameter'], tuple)
+        assert len(output[1]['optimal_parameter']) == 2
+
+    def test_unknown_method_fails(self):
+        """Ensures method fails when an unknown baseline method is given."""
+        with pytest.raises(AttributeError):
+            self.class_func(self.y, method='aaaaa')
+
+    @pytest.mark.parametrize('method', ('mor', 'rolling_ball', 'modpoly'))
+    def test_disallowed_method_fails(self, method):
+        """Ensures function fails when a method that does not work is given."""
+        with pytest.raises(ValueError, match=f'{method} is not a supported method'):
+            self.class_func(self.y, method=method)
+
+    def test_unknown_opt_method_fails(self):
+        """Ensures method fails when an unknown opt_method is given."""
+        with pytest.raises(ValueError):
+            self.class_func(self.y, opt_method='aaaaa')
+
+    def test_param_in_kwargs_fails(self):
+        """Ensures `lam` in `method_kwargs` raises."""
+        with pytest.raises(ValueError, match='lam must not be specified'):
+            self.class_func(self.y, method='arpls', method_kwargs={'lam': 1})
+
+    def test_eigen_fit(self):
+        """Ensures penalties are calculated correctly when solving using eigendecomposition."""
+        eigen_fit, eigen_params = self.class_func(
+            self.y, method='asls', opt_method='U-Curve', **self.kwargs,
+            method_kwargs={'num_eigens': 15}
+        )
+        analytic_fit, analytic_params = self.class_func(
+            self.y, method='asls', opt_method='U-Curve', **self.kwargs
+        )
+
+        assert_allclose(eigen_fit, analytic_fit, rtol=5e-6, atol=1e-6)
+        assert_allclose(
+            eigen_params['optimal_parameter'], analytic_params['optimal_parameter'],
+            rtol=1e-10, atol=1e-10
+        )
+        for key in ('metric', 'fidelity', 'penalty_rows', 'penalty_columns'):
+            assert_allclose(
+                eigen_params[key], analytic_params[key], rtol=5e-3, atol=5e-3,
+                err_msg=f'failed with key={key}'
+            )
+
+    @pytest.mark.parametrize('opt_method', ('V-Curve', 'L-Curve', 'U-Curve', 'GCV'))
+    @pytest.mark.parametrize('dimension', ('rows', 'cols', 'both'))
+    def test_single_value(self, opt_method, dimension):
+        """Ensures the behavior for all optimization methods if only a single value is fit.
+
+        GCV should work without issue, while all L-curve-based methods should raise.
+
+        """
+        min_val = 2.
+        max_val = 5.
+        step = [1., 1.]
+        expected_shape = [3, 3]  # np.arange(2, 5, 1).size == 3
+        if dimension in ('rows', 'both'):
+            step[0] = 0
+            expected_shape[0] = 1
+        if dimension in ('cols', 'both'):
+            step[1] = 0
+            expected_shape[1] = 1
+
+        if opt_method != 'GCV':
+            with pytest.raises(
+                    ValueError, match='the selected optimization method requires at least 3 values'
+                ):
+                self.class_func(
+                    self.y, method='asls', opt_method=opt_method, min_value=min_val,
+                    max_value=max_val, step=step
+                )
+            return
+        else:
+            fit, params = self.class_func(
+                self.y, method='asls', opt_method=opt_method, min_value=min_val,
+                max_value=max_val, step=step
+            )
+
+        for key in ('metric', 'edf', 'wrss'):
+            assert key in params
+            value = params[key]
+            assert isinstance(value, np.ndarray)
+            assert value.shape == tuple(expected_shape)
+        assert isinstance(params['optimal_parameter'], tuple)
+        for index in range(2):
+            assert isinstance(params['optimal_parameter'][index], float)
+
+        # should be same as just fitting the minimum value
+        single_fit, _ = self.algorithm_base().asls(self.y, lam=10.**min_val)
+        assert_allclose(fit, single_fit, rtol=1e-10, atol=1e-10)
+
+    @pytest.mark.parametrize('pspline', (True, False))
+    @pytest.mark.parametrize('weight_enum', (0, 1))
+    def test_gcv(self, weight_enum, pspline):
+        """
+        Compares against the 'WH' R package for ensuring GCV calculation is correct.
+
+        Uses the same R code as "tests/two_d/test_whittaker_utils.py::test_WH_comparison"
+        except always sets ``lambda=NULL`` and
+        ``wts[5:15, 5:20] = if(weight_enum == 0){0} else{1}`` using WH version 2.0.0 and
+        R version 4.2.3.
+
+        See the comments in "tests/test_optimizers.py::TestOptimizePLS::test_gcv" regarding
+        why P-Splines just use Whittaker smoothing setup rather than a separate test.
+
+        The comparison tolerances have to be fairly large since pybaselines uses
+        a grid-search rather than the scalar minimization used by 'WH'.
+
+        """
+        x = np.linspace(-np.pi, np.pi, 20)
+        z = np.linspace(-np.pi, np.pi, 30)
+        X, Z = np.meshgrid(x, z, indexing='ij')
+        # NOTE: y was made such that it's gradient is fairly steep in all directions
+        # so that scalar minimization doesn't get caught in a shallow region
+        y = (
+            np.sin(X * 2) + 2 * np.sin(Z * 1.5) + Z
+            + np.random.default_rng(0).normal(0, 1.8, X.shape)
+        )
+        wts = np.ones_like(y)
+        if weight_enum == 0:
+            fill_value = 1
+            ref_lam = (1.2332564864854, 13.3316622498553)
+            ref_metric = 3.4877265473215
+            ref_edf = 62.1372613567285
+            ref_wrss = 1681.6441248506219
+        else:
+            fill_value = 0
+            ref_lam = (0.80786890014324, 7.50207598382595)
+            ref_metric = 3.44287054178588
+            ref_edf = 61.69595832034477
+            ref_wrss = 1065.86252704819435
+        wts[4:15, 4:20] = fill_value
+
+        kwargs = {'tol': np.inf, 'weights': wts}
+        if pspline:
+            method = 'pspline_asls'
+            kwargs.update({'num_knots': y.shape, 'spline_degree': 1})
+        else:
+            method = 'asls'
+            kwargs['num_eigens'] = None
+
+        # use a small grid so that step can be relatively small; otherwise it's quite slow...
+        fit, params = self.algorithm_base().optimize_pls(
+            y, method=method, opt_method='GCV', min_value=(-0.5, 0.5), max_value=(0.5, 1.5),
+            step=0.2, method_kwargs=kwargs, gcv_scale=1
+        )
+
+        best_idx = np.unravel_index(np.argmin(params['metric']), params['metric'].shape)
+        assert_allclose(params['optimal_parameter'][0], ref_lam[0], rtol=1e-4, atol=0.1)
+        assert_allclose(params['optimal_parameter'][1], ref_lam[1], rtol=1e-4, atol=0.8)
+        assert_allclose(params['metric'][best_idx], ref_metric, rtol=1e-4, atol=1e-3)
+        assert_allclose(params['edf'][best_idx], ref_edf, rtol=1e-2, atol=1e-1)
+        assert_allclose(params['wrss'][best_idx], ref_wrss, rtol=5e-3, atol=1e-3)
+
+        file_name = 'WH_2d_diff0_lam1' if weight_enum == 0 else 'WH_2d_wt0'
+        expected_output = np.loadtxt(
+            Path(__file__).parent.parent.joinpath(f'data/{file_name}.csv'), delimiter=','
+        )
+        assert_allclose(fit, expected_output, rtol=5e-3, atol=0.08)
+
+
+@pytest.mark.parametrize('case', (0, 1))
+def test_gaussian_curvature(case):
+    """Tests _gaussian_curvature against shapes with known curvature.
+
+    From [1]_, the Gaussian curvature of a plane is 0 and that of a sphere is ``1 / r**2``.
+
+    References
+    ----------
+    .. [1] Weisstein, Eric W. "Gaussian Curvature." From MathWorld--A Wolfram Resource.
+        https://mathworld.wolfram.com/GaussianCurvature.html
+
+    """
+    theta = np.linspace(0, 2 * np.pi, 40)
+    # avoid the north and south poles since the denominator of the Gaussian curvature calc
+    # is 0 there for a sphere
+    phi = np.linspace(0.1, np.pi - 0.1, 30)
+    row_step = theta[1] - theta[0]
+    col_step = phi[1] - phi[0]
+    THETA, PHI = np.meshgrid(theta, phi, indexing='ij')
+
+    if case == 0:  # plane
+        X = 2 * PHI
+        Y = 5 * THETA
+        Z = 0.5 * PHI + 0.5 * THETA
+        expected_curvature = 0
+    else:  # sphere
+        radius = 2.
+        X = radius * np.sin(PHI) * np.cos(THETA)
+        Y = radius * np.sin(PHI) * np.sin(THETA)
+        Z = radius * np.cos(PHI)
+        expected_curvature = 1 / radius**2
+
+    output = optimizers._gaussian_curvature(X, Y, Z, row_step, col_step)
+
+    assert output.shape == THETA.shape
+    # ignore the edges since the gradients are junk there
+    assert_allclose(output[2:-2, 2:-2], expected_curvature, rtol=1e-13, atol=1e-13)

@@ -6,17 +6,20 @@ Created on Dec. 11, 2021
 
 """
 
+from pathlib import Path
+
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
-from scipy.linalg import cholesky, eig_banded, solve
+from scipy.linalg import cholesky, eig_banded, lu_factor, solve
 from scipy.sparse import issparse, kron
 from scipy.sparse.linalg import spsolve
 
 from pybaselines._banded_utils import diff_penalty_diagonals
-from pybaselines._compat import csr_object, dia_object, identity
+from pybaselines._compat import csr_object, dia_object, diags, identity
 from pybaselines.two_d import _spline_utils, _whittaker_utils
 from pybaselines.utils import difference_matrix
+from pybaselines.results import WhittakerResult2D
 
 from ..base_tests import get_2dspline_inputs
 
@@ -127,7 +130,8 @@ def test_penalized_system_direct_solve(small_data2d, diff_order, lam):
 
 @pytest.mark.parametrize('diff_order', (1, 2, 3, [1, 3]))
 @pytest.mark.parametrize('lam', (5, (3, 5)))
-def test_penalized_system_setup(small_data2d, diff_order, lam):
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_penalized_system_setup(small_data2d, diff_order, lam, symmetric):
     """Ensure the PenalizedSystem2D setup is correct."""
     *_, lam_x, lam_z, diff_order_x, diff_order_z = get_2dspline_inputs(
         lam=lam, diff_order=diff_order
@@ -143,12 +147,13 @@ def test_penalized_system_setup(small_data2d, diff_order, lam):
     penalty = P1 + P2
 
     penalized_system = _whittaker_utils.PenalizedSystem2D(
-        small_data2d.shape, lam=lam, diff_order=diff_order
+        small_data2d.shape, lam=lam, diff_order=diff_order, symmetric=symmetric
     )
 
     assert_array_equal(penalized_system._num_bases, num_bases)
     assert penalized_system.tot_bases == np.prod(num_bases)
     assert_array_equal(penalized_system.shape, num_bases)
+    assert penalized_system.symmetric == symmetric
 
     assert issparse(penalized_system.penalty)
     assert_allclose(
@@ -171,6 +176,66 @@ def test_penalized_system_negative_lam_fails(small_data2d, lam):
     """Ensures a lam value less than or equal to 0 fails."""
     with pytest.raises(ValueError):
         _whittaker_utils.PenalizedSystem2D(small_data2d.shape, lam=lam)
+
+
+@pytest.mark.parametrize('data_size', ((10, 10), (12, 51), (31, 14)))
+@pytest.mark.parametrize('diff_order', (1, 2, 3, 4, (2, 3)))
+def test_diff_penalty_matrix_2d_mask(data_size, diff_order):
+    """Ensures mask is correctly propagated for diff_penalty_matrix_2d."""
+    rows, cols = data_size
+    rng = np.random.default_rng(1234)
+    y = rng.normal(0., 0.5, data_size)
+    mask = rng.choice([True, False], data_size, p=[0.3, 0.7])
+    if isinstance(diff_order, int):
+        diff_r = diff_order
+        diff_c = diff_order
+    else:
+        diff_r, diff_c = diff_order
+
+    # any point in the masked regions should propagate nan and be removed
+    y_nan = np.where(mask, np.nan, y)
+    diff_y_r = np.diff(y_nan, diff_r, axis=0)
+    diff_y_c = np.diff(y_nan, diff_c, axis=1)
+    nan_mask_r = np.isnan(diff_y_r)
+    diff_y_r[nan_mask_r] = 0
+    nan_mask_c = np.isnan(diff_y_c)
+    diff_y_c[nan_mask_c] = 0
+
+    D_rows = kron(difference_matrix(rows, diff_r, 'csc'), identity(cols))
+    D_cols = kron(identity(rows), difference_matrix(cols, diff_c, 'csc'))
+    expected_mat = (
+        D_rows.T @ diags(~nan_mask_r.ravel(), dtype=int) @ D_rows
+        + D_cols.T @ diags(~nan_mask_c.ravel(), dtype=int) @ D_cols
+    )
+    expected_matvec = D_rows.T @ diff_y_r.ravel() + D_cols.T @ diff_y_c.ravel()
+
+    output = _whittaker_utils.diff_penalty_matrix_2d(data_size, diff_order=diff_order, mask=mask)
+    matvec = output @ y.ravel()
+
+    assert issparse(output)
+    assert_allclose(output.toarray(), expected_mat.toarray(), rtol=0, atol=1e-16)
+    assert_allclose(matvec, expected_matvec, rtol=5e-14, atol=1e-16)
+
+
+@pytest.mark.parametrize('data_size', ((10, 10), (12, 51), (31, 14)))
+@pytest.mark.parametrize('diff_order', (1, 2, 3, 4, (2, 3)))
+def test_diff_penalty_matrix_2d_mask_fit_all(data_size, diff_order):
+    """Ensures a mask that fits all points should exactly reproduce the penalty matrix."""
+    rng = np.random.default_rng(1234)
+    y = rng.normal(0., 0.5, data_size)
+    mask = np.zeros_like(y, dtype=bool)
+
+    expected_mat = _whittaker_utils.diff_penalty_matrix_2d(data_size, diff_order=diff_order)
+    expected_matvec = expected_mat @ y.ravel()
+
+    output = _whittaker_utils.diff_penalty_matrix_2d(data_size, diff_order=diff_order, mask=mask)
+    matvec = output @ y.ravel()
+
+    assert issparse(output)
+    assert_allclose(output.toarray(), expected_mat.toarray(), rtol=0, atol=1e-16)
+    # NOTE no clue why the two matvecs have such a large rtol difference when the two
+    # matrices are the exact same...
+    assert_allclose(matvec, expected_matvec, rtol=5e-13, atol=1e-16)
 
 
 @pytest.mark.parametrize('diff_order', (1, 2, 3, [1, 3]))
@@ -369,7 +434,8 @@ def test_whittaker_system_direct_solve_no_eigenvalues(small_data2d, diff_order, 
 
 @pytest.mark.parametrize('diff_order', (1, 2, 3, [1, 3]))
 @pytest.mark.parametrize('lam', (5, (3, 5)))
-def test_whittaker_system_setup_no_eigenvalues(small_data2d, diff_order, lam):
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_whittaker_system_setup_no_eigenvalues(small_data2d, diff_order, lam, symmetric):
     """Ensure the WhittakerSystem2D setup is correct when not using eigendecomposition."""
     *_, lam_x, lam_z, diff_order_x, diff_order_z = get_2dspline_inputs(
         lam=lam, diff_order=diff_order
@@ -385,13 +451,13 @@ def test_whittaker_system_setup_no_eigenvalues(small_data2d, diff_order, lam):
     penalty = P1 + P2
 
     penalized_system = _whittaker_utils.WhittakerSystem2D(
-        small_data2d.shape, lam=lam, diff_order=diff_order, num_eigens=None
+        small_data2d.shape, lam=lam, diff_order=diff_order, num_eigens=None, symmetric=symmetric
     )
 
     assert_array_equal(penalized_system._num_bases, num_bases)
     assert penalized_system.tot_bases == np.prod(num_bases)
     assert_array_equal(penalized_system.shape, num_bases)
-
+    assert penalized_system.symmetric == symmetric
     assert issparse(penalized_system.penalty)
     assert_allclose(
         penalized_system.penalty.toarray(), penalty.toarray(), rtol=1e-12, atol=1e-12
@@ -418,7 +484,9 @@ def check_orthogonality(eigenvectors):
 @pytest.mark.parametrize('num_eigens', (5, 8, (5, 8)))
 @pytest.mark.parametrize('diff_order', (1, 2, 3, [1, 3]))
 @pytest.mark.parametrize('lam', (5, (3, 5)))
-def test_whittaker_system_setup_eigenvalues(data_fixture2d, num_eigens, diff_order, lam):
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_whittaker_system_setup_eigenvalues(data_fixture2d, num_eigens, diff_order, lam,
+                                            symmetric):
     """Ensure the WhittakerSystem2D setup is correct when using eigendecomposition."""
     x, z, y = data_fixture2d
     (
@@ -427,12 +495,13 @@ def test_whittaker_system_setup_eigenvalues(data_fixture2d, num_eigens, diff_ord
     ) = get_2dspline_inputs(num_knots=num_eigens, lam=lam, diff_order=diff_order)
 
     whittaker_system = _whittaker_utils.WhittakerSystem2D(
-        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens
+        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens, symmetric=symmetric
     )
 
     assert_array_equal(whittaker_system._num_bases, (num_eigens_r, num_eigens_c))
     assert_array_equal(whittaker_system.tot_bases, np.prod((num_eigens_r, num_eigens_c)))
     assert_array_equal(whittaker_system.shape, y.shape)
+    assert whittaker_system.symmetric == symmetric
 
     eigenvalues_rows, expected_basis_rows = eig_banded(
         diff_penalty_diagonals(y.shape[0], diff_order_r, lower_only=True),
@@ -589,7 +658,9 @@ def test_whittaker_system_same_basis():
 @pytest.mark.parametrize('num_eigens', (5, 8, (5, 8)))
 @pytest.mark.parametrize('diff_order', (1, 2, 3, (2, 3)))
 @pytest.mark.parametrize('lam', (1e-2, 1e2, (1e1, 1e2)))
-def test_whittaker_system_solve_eigenvalues(data_fixture2d, num_eigens, diff_order, lam):
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_whittaker_system_solve_eigenvalues(data_fixture2d, num_eigens, diff_order, lam,
+                                            symmetric):
     """
     Tests the accuracy of the Whittaker system solver when using eigendecomposition.
 
@@ -639,12 +710,13 @@ def test_whittaker_system_solve_eigenvalues(data_fixture2d, num_eigens, diff_ord
 
     expected_coeffs = solve(
         (CWT @ basis + penalty).toarray(), CWT @ y.ravel(),
-        lower=True, overwrite_a=True, overwrite_b=True, check_finite=False, assume_a='pos'
+        lower=True, overwrite_a=True, overwrite_b=True, check_finite=False,
+        assume_a='pos' if symmetric else 'gen'
     )
     expected_result = basis @ expected_coeffs
 
     whittaker_system = _whittaker_utils.WhittakerSystem2D(
-        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens
+        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens, symmetric=symmetric
     )
 
     assert whittaker_system.coef is None
@@ -682,7 +754,9 @@ def test_whittaker_system_solve_eigenvalues(data_fixture2d, num_eigens, diff_ord
 @pytest.mark.parametrize('num_eigens', (5, 8, (5, 8)))
 @pytest.mark.parametrize('diff_order', (1, 2, 3, (2, 3)))
 @pytest.mark.parametrize('lam', (1e-2, 1e2, (1e1, 1e2)))
-def test_whittaker_system_factorized_solve_eigenvalues(data_fixture2d, num_eigens, diff_order, lam):
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_whittaker_system_factorized_solve_eigenvalues(data_fixture2d, num_eigens, diff_order, lam,
+                                                       symmetric):
     """
     Tests the accuracy of the Whittaker system solver when using eigendecomposition.
 
@@ -732,22 +806,26 @@ def test_whittaker_system_factorized_solve_eigenvalues(data_fixture2d, num_eigen
 
     expected_coeffs = solve(
         (CWT @ basis + penalty).toarray(), CWT @ y.ravel(),
-        lower=True, overwrite_a=True, overwrite_b=True, check_finite=False, assume_a='pos'
+        lower=True, overwrite_a=True, overwrite_b=True, check_finite=False,
+        assume_a='pos' if symmetric else 'gen'
     )
 
     whittaker_system = _whittaker_utils.WhittakerSystem2D(
-        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens
+        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens, symmetric=symmetric
     )
     assert whittaker_system.coef is None
 
     lhs = whittaker_system._make_btwb(weights.reshape(y.shape))
     np.fill_diagonal(lhs, lhs.diagonal() + whittaker_system.penalty)
-
-    expected_factorization = cholesky(lhs, lower=True)
     factorization = whittaker_system.factorize(lhs)
-
-    assert_allclose(factorization[0], expected_factorization, rtol=1e-12, atol=1e-12)
-    assert factorization[1]  # should denote lower=True
+    if symmetric:
+        expected_factorization = cholesky(lhs, lower=True)
+        assert_allclose(factorization[0], expected_factorization, rtol=1e-12, atol=1e-12)
+        assert factorization[1]  # should denote lower=True
+    else:
+        expected_factorization = lu_factor(lhs)
+        assert_allclose(factorization[0], expected_factorization[0], rtol=1e-12, atol=1e-12)
+        assert_allclose(factorization[1], expected_factorization[1], rtol=1e-12, atol=1e-12)
 
     rhs = (
         whittaker_system.basis_r.T @ (weights.reshape(y.shape) * y) @ whittaker_system.basis_c
@@ -768,7 +846,9 @@ def test_whittaker_system_factorized_solve_eigenvalues(data_fixture2d, num_eigen
 @pytest.mark.parametrize('num_eigens', (5, 8, (5, 8)))
 @pytest.mark.parametrize('diff_order', (1, 2, 3, (2, 3)))
 @pytest.mark.parametrize('lam', (1e-2, 1e2, (1e1, 1e2)))
-def test_whittaker_system_direct_solve_eigenvalues(data_fixture2d, num_eigens, diff_order, lam):
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_whittaker_system_direct_solve_eigenvalues(data_fixture2d, num_eigens, diff_order, lam,
+                                                   symmetric):
     """Tests direct_solve method of WhittakerSystem2D when using eigendecomposition."""
     x, z, y = data_fixture2d
     (
@@ -810,7 +890,7 @@ def test_whittaker_system_direct_solve_eigenvalues(data_fixture2d, num_eigens, d
     )
 
     whittaker_system = _whittaker_utils.WhittakerSystem2D(
-        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens
+        y.shape, lam=lam, diff_order=diff_order, num_eigens=num_eigens, symmetric=symmetric
     )
     assert whittaker_system.coef is None
 
@@ -884,3 +964,120 @@ def test_whittaker_system_update_penalty(data_fixture2d, num_eigens, diff_order,
         whittaker_system.penalty, (new_penalty_rows + new_penalty_cols).diagonal(),
         rtol=1e-12, atol=1e-12
     )
+
+
+@pytest.mark.parametrize('condition_enum', (0, 1, 2))
+def test_WH_comparison(condition_enum):
+    """
+    Compares WhittakerSystem2D fit against the R package 'WH'.
+
+    The R code to generate the values are::
+
+        library(WH)
+
+        options(digits=14)
+        file_path = r"(unquoted file path here)"
+        y = as.matrix(read.csv(file_path, header=FALSE))
+        wts = matrix(1, nrow=nrow(y), ncol=ncol(y))
+        # have to set dimnames for 2D WH
+        x = 1:nrow(y)
+        z = 1:ncol(y)
+        dimnames(y) = list(x=x, y=z)
+        dimnames(wts) = list(x=x, y=z)
+        diff_lamEnum = matrix(
+            c(c(0, 0), c(1, 0), c(0, 1)),
+            nrow=3, byrow=TRUE
+        )
+        for (row in 1:nrow(diff_lamEnum)){
+            condition = diff_lamEnum[row,]
+            if (condition[2] == 0) {lam = c(0.2, 5)} else {lam = NULL}
+            if (condition[1] == 0) {q = c(2, 2)} else {q = c(2, 3)}
+            fit = WH(y=y, wt=wts, criterion="GCV", lambda=lam, q=q)
+
+            # and save fit$y_hat
+            print(c(fit$lambda, fit$diagnosis$GCV, fit$diagnosis$sum_edf, fit$diagnosis$dev))
+        }
+
+    using WH version 2.0.0 and R version 4.2.3.
+
+    Note that the third condition used GCV to estimate the optimal lam in R, which is also
+    used by the test "tests/two_d/test_optimizers.py::TestOptimizePLS::test_gcv" for
+    `weight_enum=0`, so if updating this test, that test will likewise need updated.
+
+    TODO: could use a version of 'WH' earlier than 2.0 to allow specifying number of eigenvalues
+    for verifying those conditions as well.
+
+    """
+    conditions = (
+        (0, 0),
+        (1, 0),
+        (0, 1)
+    )
+    diff_enum, lam_enum = conditions[condition_enum]
+    edfs = (116.3338950573207, 125.6764917606480, 62.1372613567285)
+    lam = (0.2, 5) if lam_enum == 0 else (1.2332564864854, 13.3316622498553)
+    diff_order = 2 if diff_enum == 0 else (2, 3)
+
+    x = np.linspace(-np.pi, np.pi, 20)
+    z = np.linspace(-np.pi, np.pi, 30)
+    X, Z = np.meshgrid(x, z, indexing='ij')
+    y = (
+        np.sin(X * 2) + 2 * np.sin(Z * 1.5) + Z
+        + np.random.default_rng(0).normal(0, 1.8, X.shape)
+    )
+    weights = np.ones_like(y).ravel()
+
+    system = _whittaker_utils.WhittakerSystem2D(
+        y.shape, lam=lam, diff_order=diff_order, num_eigens=None
+    )
+    fit = system.solve(y.ravel(), weights).reshape(y.shape)
+
+    expected_output = np.loadtxt(
+        Path(__file__).parent.parent.joinpath(f'data/WH_2d_diff{diff_enum}_lam{lam_enum}.csv'),
+        delimiter=','
+    )
+    assert_allclose(fit, expected_output, rtol=1e-13, atol=1e-13)
+
+    edf = WhittakerResult2D(system, weights=weights).edf(n_samples=0)
+    assert_allclose(edf, edfs[condition_enum], rtol=1e-13, atol=1e-13)
+
+
+def test_WH_weighted_comparison():
+    """
+    Compares weighted WhittakerSystem2D fit against the R package 'WH'.
+
+    Same R code as `test_WH_comparison` except sets
+    ``wts[5:15, 5:20] = 0`` before fitting, only uses `diff_order=2`, and uses
+    GCV to calculate `lam`. Used WH version 2.0.0 and R version 4.2.3.
+
+    Note that this used GCV to estimate the optimal lam in R, which is also used
+    by the test "tests/two_d/test_optimizers.py::TestOptimizePLS::test_gcv" for
+    `weight_enum=1`, so if updating this test, that test will likewise need updated.
+
+    """
+    lam = (0.80786890014324, 7.50207598382595)
+    diff_order = 2
+
+    x = np.linspace(-np.pi, np.pi, 20)
+    z = np.linspace(-np.pi, np.pi, 30)
+    X, Z = np.meshgrid(x, z, indexing='ij')
+    y = (
+        np.sin(X * 2) + 2 * np.sin(Z * 1.5) + Z
+        + np.random.default_rng(0).normal(0, 1.8, X.shape)
+    )
+    weights = np.ones_like(y)
+    weights[4:15, 4:20] = 0
+    weights = weights.ravel()
+
+    system = _whittaker_utils.WhittakerSystem2D(
+        y.shape, lam=lam, diff_order=diff_order, num_eigens=None
+    )
+    fit = system.solve(y.ravel(), weights).reshape(y.shape)
+
+    expected_output = np.loadtxt(
+        Path(__file__).parent.parent.joinpath('data/WH_2d_wt0.csv'), delimiter=','
+    )
+    assert_allclose(fit, expected_output, rtol=1e-13, atol=1e-13)
+
+    edf = WhittakerResult2D(system, weights=weights).edf(n_samples=0)
+    assert_allclose(edf, 61.69595832034477, rtol=1e-13, atol=1e-13)

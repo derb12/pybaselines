@@ -10,17 +10,15 @@ Created on March 3, 2021
 """
 
 from collections import defaultdict
-import inspect
 import itertools
 from math import ceil
-import warnings
 
 import numpy as np
 
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._nd.optimizers import _OptimizersNDMixin
-from ._validation import _check_optional_array
-from .utils import ParameterWarning, _check_scalar, _get_edges, _sort_array, gaussian
+from ._validation import _check_optional_array, _check_scalar
+from .utils import _get_edges, _sort_array, _wrss, gaussian
 
 
 class _Optimizers(_Algorithm, _OptimizersNDMixin):
@@ -96,46 +94,46 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
         Extends data and finds the best parameter value for the given baseline method.
 
         Adds additional data to the left and/or right of the input data, and then iterates
-        through parameter values to find the best fit. Useful for calculating the optimum
-        `lam` or `poly_order` value required to optimize other algorithms.
+        through parameter values to find the value which produces the lowest root mean square
+        between the fit in these extended regions and the known extension. Useful for calculating
+        the optimum `lam` or `poly_order` value required to optimize other algorithms.
 
         Parameters
         ----------
         data : array-like, shape (N,)
             The y-values of the measured data, with N data points.
         method : str, optional
-            A string indicating the Whittaker-smoothing-based, polynomial, or spline method
-            to use for fitting the baseline. Default is 'asls'.
+            A string indicating the Whittaker smoothing, polynomial, or spline method
+            to use for fitting the baseline; can also be 'beads' or 'jbcd'. Default is 'asls'.
         side : {'both', 'left', 'right'}, optional
             The side of the measured data to extend. Default is 'both'.
         width_scale : float, optional
-            The number of data points added to each side is `width_scale` * N. Default
+            The number of data points added to each side is ``width_scale * N``. Default
             is 0.1.
         height_scale : float, optional
             The height of the added Gaussian peak(s) is calculated as
-            `height_scale` * max(`data`). Default is 1.
+            ``height_scale * max(data)``. Default is 1.
         sigma_scale : float, optional
             The sigma value for the added Gaussian peak(s) is calculated as
-            `sigma_scale` * `width_scale` * N. Default is 1/12, which will make
+            ``sigma_scale * width_scale * N``. Default is 1/12, which will make
             the Gaussian span +- 6 sigma, making its total width about half of the
             added length.
         min_value : int or float, optional
             The minimum value for the `lam` or `poly_order` value to use with the
             indicated method. If using a polynomial method, `min_value` must be an
-            integer. If using a Whittaker-smoothing-based method, `min_value` should
+            integer. For all other methods, `min_value` should
             be the exponent to raise to the power of 10 (eg. a `min_value` value of 2
             designates a `lam` value of 10**2). Default is 2.
         max_value : int or float, optional
             The maximum value for the `lam` or `poly_order` value to potentially use with the
             indicated method. If using a polynomial method, `max_value` must be an
-            integer. If using a Whittaker-smoothing-based method, `max_value` should
+            integer. For all other methods, `max_value` should
             be the exponent to raise to the power of 10 (eg. a `max_value` value of 3
             designates a `lam` value of 10**3). Default is 9.
         step : int or float, optional
             The step size for iterating the parameter value from `min_value` to `max_value`.
-            If using a polynomial method, `step` must be an integer. If using a
-            Whittaker-smoothing-based method, `step` should
-            be the exponent to raise to the power of 10 (eg. a `step` value of 1
+            If using a polynomial method, `step` must be an integer. For all other methods,
+            `step` should be the exponent to raise to the power of 10 (eg. a `step` value of 1
             designates a `lam` value of 10**1). Default is 1.
         pad_kwargs : dict, optional
             A dictionary of options to pass to :func:`.pad_edges` for padding
@@ -179,7 +177,8 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
         ValueError
             Raised if `side` is not 'left', 'right', or 'both'. Also raised if using a
             non-polynomial method and `min_value`, `max_value`, or `step` is
-            greater than 15.
+            greater than 15. Also raised if if `grid_search` is False and `method` is
+            a polynomial method.
         TypeError
             Raised if using a polynomial method and `min_value`, `max_value`, or
             `step` is not an integer.
@@ -205,8 +204,8 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
         obtained from :meth:`~.Baseline.optimize_extended_range`.
 
         The range of values to test is generated using
-        ``numpy.arange(min_value, max_value, step)``, so `max_value` is likely not included in
-        the range of tested values.
+        ``values = numpy.arange(min_value, max_value, step)``, so `max_value` is likely not
+        included in the range of tested values.
 
         References
         ----------
@@ -226,9 +225,11 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
             method_param={'beads': 'alpha', 'jbcd': 'beta', None: ('lam', 'poly_order')},
             method_kwargs=method_kwargs, copy_kwargs=True
         )
-        variables = _param_grid(
-            min_value, max_value, step, polynomial_fit=optimizer_obj.method_param == 'poly_order'
-        )
+        poly_fit = optimizer_obj.method_param == 'poly_order'
+        # TODO this will be the default behavior starting in v1.5
+        # if step is None:
+        #    step = 1 if poly_fit else 0.5
+        variables = _param_grid(min_value, max_value, step, polynomial_fit=poly_fit)
 
         added_window = int(self._size * width_scale)
         for key in ('weights', 'alpha'):
@@ -242,9 +243,10 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
         min_x = self.x_domain[0]
         max_x = self.x_domain[1]
         x_range = max_x - min_x
-        known_background = np.array([])
+        known_baseline = np.array([])
         fit_x_data = self.x
         fit_data = y
+        fit_idx = np.array([], dtype=np.intp)
         lower_bound = upper_bound = 0
 
         if pad_kwargs is None:
@@ -263,7 +265,8 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
             )[1:]
             fit_x_data = np.concatenate((fit_x_data, added_x))
             fit_data = np.concatenate((fit_data, added_gaussian + added_right))
-            known_background = added_right
+            fit_idx = np.arange(-added_window, 0, dtype=np.intp)
+            known_baseline = added_right
             upper_bound += added_window
         if side in ('left', 'both'):
             added_x = np.linspace(
@@ -271,8 +274,9 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
             )[:-1]
             fit_x_data = np.concatenate((added_x, fit_x_data))
             fit_data = np.concatenate((added_gaussian + added_left, fit_data))
-            known_background = np.concatenate((known_background, added_left))
+            known_baseline = np.concatenate((added_left, known_baseline))
             lower_bound += added_window
+            fit_idx = np.concatenate((np.arange(added_window, dtype=np.intp), fit_idx))
 
         added_len = 2 * added_window if side == 'both' else added_window
         if self._sort_order is None:
@@ -294,25 +298,21 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
                 ), dtype=np.intp)
 
         new_fitter = optimizer_obj.fitter._override_x(fit_x_data, new_sort_order=new_sort_order)
+        data_slice = slice(lower_bound, len(fit_data) - upper_bound)
         baseline_func = getattr(new_fitter, optimizer_obj.method)
-
-        upper_idx = len(fit_data) - upper_bound
         min_sum_squares = np.inf
         best_idx = 0
         sum_squares_tot = np.zeros_like(variables, dtype=float)
         for i, var in enumerate(variables):
-            method_kws[optimizer_obj.method_param] = var
-            fit_baseline, fit_params = baseline_func(fit_data, **method_kws)
-            # TODO change the known baseline so that np.roll does not have to be
-            # calculated each time, since it requires additional time
-            residual = (
-                known_background - np.roll(fit_baseline, upper_bound)[:added_len]
+            fit_baseline, fit_params = baseline_func(
+                fit_data, **{optimizer_obj.method_param: var}, **method_kws
             )
+            residual = known_baseline - fit_baseline[fit_idx]
             # just calculate the sum of squares to reduce time from using sqrt for rmse
             sum_squares = residual.dot(residual)
             sum_squares_tot[i] = sum_squares
             if sum_squares < min_sum_squares:
-                baseline = fit_baseline[lower_bound:upper_idx]
+                baseline = fit_baseline[data_slice]
                 method_params = fit_params
                 best_idx = i
                 min_sum_squares = sum_squares
@@ -324,16 +324,11 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
                 isinstance(value, np.ndarray)
                 and key != 'tol_history' and len(value) == len(fit_x_data)
             ):
-                method_params[key] = value[
-                    0 if side == 'right' else added_window:
-                    None if side == 'left' else -added_window
-                ]
-
+                method_params[key] = value[data_slice]
         params = {
             'optimal_parameter': variables[best_idx], 'min_rmse': sum_squares_tot[best_idx],
             'rmse': sum_squares_tot, 'method_params': method_params
         }
-
         return baseline, params
 
     @_Algorithm._handle_io(skip_sorting=True, mask_support=0)
@@ -613,57 +608,66 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
         return baseline, params
 
     @_Algorithm._handle_io(skip_sorting=True)
-    def optimize_pls(self, data, method='arpls', opt_method='U-Curve', min_value=4, max_value=7,
-                     step=0.5, method_kwargs=None, euclidean=False, rho=None, n_samples=0):
+    def optimize_pls(self, data, method='arpls', opt_method='V-Curve', min_value=4., max_value=7.,
+                     step=0.5, method_kwargs=None, euclidean=False, gcv_scale=1., n_samples=0):
         """
         Optimizes the regularization parameter for penalized least squares methods.
+
+        Uses various optimization metrics to select the optimal `lam` value
+        for all Whittaker smoothing or penalized spline methods in pybaselines (or `alpha` for
+        :meth:`~.Baseline.beads`).
 
         Parameters
         ----------
         data : array-like, shape (N,)
             The y-values of the measured data, with N data points.
         method : str, optional
-            A string indicating the Whittaker-smoothing or spline method
+            A string indicating the Whittaker-smoothing or penalized spline method (or `beads`)
             to use for fitting the baseline. Default is 'arpls'.
-        opt_method : {'U-Curve', 'GCV', 'BIC'}, optional
-            The optimization method used to optimize `lam`. Supported methods are:
+        opt_method : {'V-Curve', 'L-Curve', 'U-Curve', 'GCV'}, optional
+            The optimization method used to optimize the regularization parameter. Supported
+            values, and their associated references, are:
 
-            * 'U-Curve'
-            * 'GCV'
-            * 'BIC'
+            * 'V-Curve' [1]_, [2]_
+            * 'L-Curve' [1]_, [3]_, [4]_
+            * 'U-Curve' [5]_, [6]_
+            * 'GCV' [7]_, [8]_
 
             Details on each optimization method are in the Notes section below.
-        min_value : int or float, optional
-            The minimum value for the `lam` value to use with the indicated method. Should
-            be the exponent to raise to the power of 10 (eg. a `min_value` value of 2
-            designates a `lam` value of 10**2). Default is 4.
-        max_value : int or float, optional
-            The maximum value for the `lam` value to use with the indicated method. Should
-            be the exponent to raise to the power of 10 (eg. a `max_value` value of 3
-            designates a `lam` value of 10**3). Default is 7.
-        step : int or float, optional
+        min_value : float, optional
+            The minimum value for the regularization parameter to use with the indicated
+            method. Should be the exponent to raise to the power of 10 (eg. a `min_value`
+            of 2 designates a value of 10**2). Default is 4.
+        max_value : float, optional
+            The maximum value for the regularization parameter to use with the indicated
+            method. Should be the exponent to raise to the power of 10 (eg. a `max_value`
+            of 3 designates a value of 10**3). Default is 7.
+        step : float, optional
             The step size for iterating the parameter value from `min_value` to `max_value`.
-            Should be the exponent to raise to the power of 10 (eg. a `step` value of 1
-            designates a `lam` value of 10**1). Default is 0.5.
+            Should be the exponent to raise to the power of 10 (eg. a `step` of 1
+            designates a value of 10**1). Default is 0.5.
         method_kwargs : dict, optional
             A dictionary of keyword arguments to pass to the selected `method` function.
             Default is None, which will use an empty dictionary.
         euclidean : bool, optional
             Only used if `opt_method` is 'U-curve'. If False (default), the optimization metric
-            is the minimum of the sum of the normalized fidelity and penalty values [1]_, which is
-            equivalent to the minimum graph distance from the origin. If True, the metric is the
-            euclidean distance from the origin, similar to [2]_ and [3]_.
-        rho : float, optional
-            Only used if `opt_method` is 'GCV'. The stabilization parameter for the modified
-            generalized cross validation (mGCV) criteria. A value of 1 defines normal GCV, while
-            higher values of `rho` stabilize the scores to make a single, global minima value
-            more likely (when applied to smoothing). If None (default), the value of `rho` will
-            be selected following [4]_, with the value being 1.3 if ``len(data)`` is less than
-            100, otherwise 2.
+            is the minimum of the sum of the normalized fidelity and penalty values [5]_, which is
+            equivalent to the minimum city block (Manhattan) distance [9]_ from the origin of a
+            normalized L-Curve [10]_. If True, the metric is the Euclidean distance from the
+            origin of the normalized L-Curve, similar to [4]_ and [6]_.
+        gcv_scale : float, optional
+            Only used if `opt_method` is 'GCV'. The multiplier on the effective degrees of freedom
+            (edf) for the modified generalized cross validation (mGCV) criteria. A value of
+            1 (default) defines normal GCV, while higher values of `gcv_scale` stabilize the
+            scores to make a single, global minimum value more likely. For smoothing, [11]_
+            suggests using a value of 1.3 if ``len(data)`` is less than 100, otherwise 2; for
+            baseline correction, larger values up to 5 or 10 empirically provide suitable results.
         n_samples : int, optional
-            Only used if `opt_method` is 'GCV' or 'BIC'. If 0 (default), will calculate the
-            analytical trace. Otherwise, will use stochastic trace estimation with a matrix of
-            (N, `n_samples`) Rademacher random variables (ie. either -1 or 1).
+            Only used if `opt_method` is 'GCV'. If 0 (default), will calculate the edf using
+            the analytical trace. Otherwise, will use stochastic trace estimation with a matrix
+            of (`N`, `n_samples`) Rademacher random variables. Only speeds up the edf calculation
+            for `method` values that use non-symmetric matrices, such as `drpls` and `aspls`.
+            Typical values should be between 100-200.
 
         Returns
         -------
@@ -673,34 +677,35 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
             A dictionary with the following items:
 
             * 'optimal_parameter': float
-                The `lam` value that minimized the computed metric.
+                The regularization parameter value that minimized the computed metric.
             * 'metric': numpy.ndarray, shape (P,)
-                The computed metric for each `lam` value tested.
+                The computed metric for each regularization value tested.
             * 'method_params': dict
                 A dictionary containing the output parameters for the optimal fit.
                 Items will depend on the selected `method`.
             * 'fidelity': numpy.ndarray, shape (P,)
-                Only returned if `opt_method` is 'U-curve'. The computed non-normalized
-                fidelity term for each `lam` value tested. For
+                Only returned if `opt_method` is 'V-Curve', 'L-Curve', or 'U-Curve'. The computed
+                non-normalized fidelity term for each regularization value tested. For
                 most algorithms within pybaselines, this is equivalent to the weighted residual
                 sum of squares (eg. ``sum(weights * (data - baseline)**2)``)
             * 'penalty': numpy.ndarray, shape (P,)
-                Only returned if `opt_method` is 'U-curve'. The computed non-normalized penalty
-                values for each `lam` value tested.
+                Only returned if `opt_method` is 'V-Curve', 'L-Curve', or 'U-Curve'. The computed
+                non-normalized penalty values for each regularization value tested.
             * 'wrss': numpy.ndarray, shape (P,)
-                Only returned if `opt_method` is 'GCV' or 'BIC'. The weighted residual sum of
+                Only returned if `opt_method` is 'GCV'. The weighted residual sum of
                 squares (eg. ``sum(weights * (data - baseline)**2)``) for each `lam` value tested.
-            * 'trace': numpy.ndarray, shape (P,)
-                Only returned if `opt_method` is 'GCV' or 'BIC. The computed trace of the smoother
-                matrix for each `lam` value tested, which signifies the effective dimension
-                for the system.
+            * 'edf': numpy.ndarray, shape (P,)
+                Only returned if `opt_method` is 'GCV'. The effective degrees of freedom
+                for the linear system for each `lam` value tested.
 
         Raises
         ------
         ValueError
-            Raised if `opt_method` is 'GCV' and the input `rho` is less than 1.
+            Raised if `opt_method` is 'GCV' and the input `gcv_scale` is less than 1, if
+            the keyword for the regularization parameter being varied is included in
+            `method_kwargs`, or if the specified `opt_method` is not one of the supported methods.
         NotImplementedError
-            Raised if `method` is 'beads' and `opt_method` is 'GCV' or 'BIC'.
+            Raised if `method` is 'beads' and `opt_method` is 'GCV'.
 
         See Also
         --------
@@ -708,62 +713,114 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
 
         Notes
         -----
-        `opt_method` 'U-Curve' requires that the sum of the normalized penalty and fidelity values
-        is roughly 'U' shaped (see Figure 5 in [1]_), which depends on appropriate selection of
-        `min_value` and `max_value` such that penalty continually decreases and fidelity
-        continually increases as `lam` increases.
+        `opt_method` values of 'V-Curve', 'L-Curve', and 'U-Curve' are all related to L-Curve
+        optimization [10]_, which constructs a plot of fidelity versus the penalty at each value
+        tested and selects the corner of the L-Curve as the optimal point. Note that, due to the
+        iterative reweighting used in baseline correction, most
+        methods do not result in an actual L-Curve. 'L-Curve' is the traditional method, which
+        selects the point corresponding to the maximum curvature of the L-Curve, although the
+        returned 'metric' parameter values represent the negative curvature so that all methods
+        minimize their metric; further, this method defines the L-Curve directly using the
+        fidelity and penalty terms following [1]_, rather than their square roots as often
+        done [3]_, which simply omits a factor of 2 from the calculated curvature.
 
-        For `opt_method` 'U-Curve', the multipliers on `lam` used in methods `drpls` or `aspls`,
-        ``(1 - eta * weights)`` and ``alpha``, respectively, are omitted from the penalty term.
+        `opt_method` 'V-Curve' minimizes the spacing between points on the L-Curve, which was
+        found to typically correspond to the corner of the L-Curve [1]_. As noted above, most
+        baseline correction methods do not actually create a ideal L-Curve, so 'V-Curve' is
+        typically the most well-performing optimization method because it is an indirect measure
+        of the stability of the reweighted solution. The exception to this is `method='beads'`,
+        which often performs better with `opt_method='L-Curve'` since the V-Curve metric will
+        sometimes select the point on the L-Curve with minimum curvature rather than maximum
+        curvature.
+
+        `opt_method` 'U-Curve' minimizes the sum of the normalized penalty and fidelity values
+        (not to be confused with other uses of "U-Curve" in literature which minimize the sum
+        of the reciprocal penalty and fidelity values), which can be seen as minimizing the
+        distance from the origin on the normalized L-Curve. It is most sensitive to the selected
+        `min_value` and `max_value` since it requires that the sum of the normalized penalty and
+        fidelity values is roughly "U" shaped (see Figure 5 in [5]_), such that penalty
+        continually decreases and fidelity continually increases as the regularization parameter
+        increases (i.e. the L-Curve only contains the "L" portion). While not
+        implemented, the points on the L-Curve could be pruned following the methods of [3]_ or
+        [4]_ so that only the "L" portion of the L-Curve is used for better performance, although,
+        as noted above, often the selected `method` will not produce an actual "L".
+
+        'opt_method' 'GCV' minimizes the generalized cross validation score as suggested by [7]_.
+        It should be noted that the method implemented here should be considered "GCV-like" since
+        the effective degrees of freedom (edf) used in the GCV score is only the linear portion
+        calculated from the trace of the hat matrix [11]_ used for the final baseline calculation;
+        since most baseline correction methods uses iterative reweighting such that the weighting
+        depends on the regularization parameter, there is a (typically minor) non-linear
+        contribution of the edf that is not accounted for.
+
+        For `opt_method` 'V-curve', 'L-curve', or 'U-curve', the multipliers on `lam` used in
+        methods `drpls` or `aspls`, ``(1 - eta * weights)`` and ``alpha``, respectively, are
+        omitted from the penalty term.
         Otherwise, the penalty term shows little change with varying `lam` and gives bad results.
-        Likewise, for method='iasls', the penalty term from `lam_1` is omitted since its gradient
-        with respect to `lam` is assumed to be 0. More advanced optimization varying both `lam`
-        and `lam_1` is possible, but not supported within this method.
+        Likewise, for ``method='iasls'``, the penalty term from `lam_1` is omitted since its
+        gradient with respect to `lam` is assumed to be 0. More advanced optimization varying
+        both `lam` and `lam_1` is possible, but not supported within this method.
 
         Uses a grid search for optimization since the objective functions for all supported
-        `opt_method` inputs are highly non-smooth (ie. many local minima) when performing
+        `opt_method` inputs are typically non-smooth (i.e. many local minima) when performing
         baseline correction, due to the reliance of calculated weights on the input `lam`.
         Scalar minimization using :func:`scipy.optimize.minimize_scalar` was found to
         perform okay in most cases, but it would also not allow some methods like 'U-Curve'
-        which requires calculating with all `lam` values before computing the objective.
+        which requires calculating with all regularization parameter values before computing
+        the objective.
 
         The range of values to test is generated using
-        ``numpy.arange(min_value, max_value, step)``, so `max_value` is likely not included in
-        the range of tested values.
+        ``values = numpy.arange(min_value, max_value, step)``, so `max_value` is likely not
+        included in the range of tested values.
 
         References
         ----------
-        .. [1] Park, A., et al. Automatic Selection of Optimal Parameter for Baseline Correction
-                using Asymmetrically Reweighted Penalized Least Squares. Journal of the Institute
-                of Electronics and Information Engineers, 2016, 53(3), 124-131.
-        .. [2] Belge, M., et al. Efficient determination of multiple regularization parameters in
-                a generalized L-curve framework. Inverse Problems, 2002, 18, 1161-1183.
-        .. [3] Andriyana, Y., et al. P-splines quantile regression estimation in varying
-                coefficient models. TEST, 2014, 23, 153-194.
-        .. [4] Lukas, M., et al. Practical use of robust GCV and modified GCV for spline
-                smoothing. Computational Statistics, 2016, 31, 269-289.
+        .. [1] Frasso, G., et al. L- and V-curves for optimal smoothing. Statistical Modelling,
+            2015, 15(1), 91-111.
+        .. [2] Bosten, E., et al. Automated tuning of denoising algorithms for noise removal in
+            chromatograms. Journal of Chromatography A, 2023, 1709, 464360.
+        .. [3] Hansen, P.C., et al. An adaptive pruning algorithm for the discrete L-curve
+            criterion. Journal of Computational and Applied Mathematics, 2007, 198, 483-492.
+        .. [4] Belge, M., et al. Efficient determination of multiple regularization parameters in
+            a generalized L-curve framework. Inverse Problems, 2002, 18, 1161-1183.
+        .. [5] Park, A., et al. Automatic Selection of Optimal Parameter for Baseline Correction
+            using Asymmetrically Reweighted Penalized Least Squares. Journal of the Institute of
+            Electronics and Information Engineers, 2016, 53(3), 124-131.
+        .. [6] Andriyana, Y., et al. P-splines quantile regression estimation in varying
+            coefficient models. TEST, 2014, 23(1), 153-194.
+        .. [7] Wei, J., et al. Two-stage iteratively reweighted smoothing splines for baseline
+            correction. Chemometrics and Intelligent Laboratory Systems, 2022, 227, 104606.
+        .. [8] Eilers, P. A Perfect Smoother. Analytical Chemistry, 2003, 75(14), 3631-3636.
+        .. [9] https://en.wikipedia.org/wiki/Taxicab_geometry.
+        .. [10] https://en.wikipedia.org/wiki/L-curve.
+        .. [11] Lukas, M., et al. Practical use of robust GCV and modified GCV for spline
+            smoothing. Computational Statistics, 2016, 31, 269-289.
+        .. [12] https://en.wikipedia.org/wiki/Projection_matrix.
 
         """
         y, optimizer_obj, method_kws = self._setup_optimizer(
             data, method, method_param={'beads': 'alpha', None: 'lam'},
             method_kwargs=method_kwargs, copy_kwargs=False
         )
-        if 'lam' in method_kws:
+        if optimizer_obj.method_param in method_kws:
             # TODO maybe just warn and pop out instead? Would need to copy input kwargs in that
             # case so that the original input is not modified
-            raise ValueError('lam must not be specified within method_kwargs')
-
-        lam_range = _param_grid(min_value, max_value, step, polynomial_fit=False)
-        selected_method = opt_method.lower().replace('-', '_').replace('_', '')
-        if selected_method in ('ucurve',):
-            baseline, params = _optimize_ucurve(
-                y, selected_method, optimizer_obj.method, method_kws, optimizer_obj.method_call,
-                optimizer_obj.fitter, lam_range, euclidean
+            raise ValueError(
+                f'{optimizer_obj.method_param} must not be specified within method_kwargs'
             )
-        elif selected_method in ('gcv', 'bic'):
-            baseline, params = _optimize_ed(
-                y, selected_method, optimizer_obj.method, method_kws, optimizer_obj.method_call,
-                optimizer_obj.fitter, lam_range, rho, n_samples
+
+        selected_method = opt_method.lower().replace('-', '_').replace('_', '')
+        l_curve_method = selected_method in ('vcurve', 'lcurve', 'ucurve')
+        lam_range = _param_grid(
+            min_value, max_value, step, polynomial_fit=False, min_size=3 if l_curve_method else 1
+        )
+        if l_curve_method:
+            baseline, params = _optimize_lcurve(
+                y, selected_method, optimizer_obj, method_kws, lam_range, euclidean
+            )
+        elif selected_method == 'gcv':
+            baseline, params = _optimize_gcv(
+                y, optimizer_obj, method_kws, lam_range, gcv_scale, n_samples
             )
         else:
             raise ValueError(f'{opt_method} is not a supported opt_method input')
@@ -774,7 +831,7 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
 _optimizers_wrapper = _class_wrapper(_Optimizers)
 
 
-def _param_grid(min_value, max_value, step, polynomial_fit=False):
+def _param_grid(min_value, max_value, step, polynomial_fit=False, min_size=1):
     """
     Creates a range of parameters to use for grid optimization.
 
@@ -794,6 +851,8 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
         designates a `lam` value of 10**1).
     polynomial_fit : bool, optional
         Whether the parameters define polynomial degrees. Default is False.
+    min_size : int, optional
+        The minimum number of parameters defined by `min_value`, `max_value`, and `step`.
 
     Returns
     -------
@@ -806,13 +865,20 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
         Raised if using a polynomial method and `min_value`, `max_value`, or
         `step` is not an integer.
     ValueError
-        Raised if using a Whittaker-smoothing-based method and `min_value`,
-        `max_value`, or `step` is greater than 15.
+        Raised if using a non-polynomial method and `min_value`,
+        `max_value`, or `step` is greater than 15. Also raised if `min_value`
+        if greater than 'max_value`, or if `polynomial_fit` is True and
+        `min_value` less than 0. Also raised if the calculated `values` has less
+        than `min_size` elements.
 
     Notes
     -----
     The complete range of values for the grid is generated using
     ``numpy.arange(min_value, max_value, step)``, so `max_value` is likely not included.
+
+    No warning is emitted if `values` is only a single item (as long as has more than
+    `min_size` items) so that users can use other minimization methods rather than relying
+    on the provided grid minimization.
 
     """
     if polynomial_fit:
@@ -821,6 +887,8 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
                 'min_value, max_value, and step must all be integers when'
                 ' using a polynomial method'
             ))
+        elif min_value < 0:
+            raise ValueError('min_value must be > 0')
     else:
         if any(val > 15 for val in (min_value, max_value, step)):
             raise ValueError((
@@ -828,92 +896,119 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
                 '(eg. min_value=2 denotes 10**2), not the actual "lam" value, and '
                 'thus should not be greater than 15'
             ))
+    if step < 0:
+        raise ValueError('step must be >= 0')
+    elif max_value < min_value:
+        raise ValueError('max_value must be >= min_value')
 
     if step == 0 or min_value == max_value:
-        do_optimization = False
+        single_value = True
     else:
-        do_optimization = True
+        single_value = False
         if polynomial_fit:
             values = np.arange(min_value, max_value, step)
         else:
             # explicitly set float dtype so that input dtypes are uninportant for arange step size
-            values = 10.0**np.arange(min_value, max_value, step, dtype=float)
+            values = 10.**np.arange(min_value, max_value, step, dtype=float)
         # double check that values has at least two items; otherwise skip the optimization
         if values.size < 2:
-            do_optimization = False
+            single_value = True
 
-    if not do_optimization:
-        warnings.warn(
-            ('min_value, max_value, and step were set such that only a single value '
-             'was fit'), ParameterWarning, stacklevel=2
-        )
+    if single_value:
         values = np.array([min_value])
         if not polynomial_fit:
-            values = 10.0**values
+            values = 10.**values
+
+    if values.size < min_size:
+        raise ValueError((
+            f'the selected optimization method requires at least {min_size} values to test, but '
+            f'the input parameters only generated {values.size} values'
+        ))
 
     return values
 
 
-def _optimize_ucurve(y, opt_method, method, method_kws, baseline_func, baseline_obj,
-                     lam_range, euclidean):
+def _optimize_lcurve(y, opt_method, optimizer_obj, method_kws, lam_range, euclidean):
     """
-    Performs U-curve optimization based on the fit fidelity and penalty.
+    Performs L-curve optimization based on the fit fidelity and penalty.
 
     Parameters
     ----------
-    y : _type_
-        _description_
-    opt_method : _type_
-        _description_
-    method : _type_
-        _description_
-    method_kws : _type_
-        _description_
-    baseline_func : _type_
-        _description_
-    baseline_obj : _Algorithm
-        _description_
-    lam_range : _type_
-        _description_
+    y : numpy.ndarray, shape (N,)
+        The data to fit.
+    opt_method : str
+        A string denoting the L-curve-based method to use. Should already be normalized.
+        Supported values, and their associated references, are:
+
+            * 'vcurve' [1]_
+            * 'lcurve' [1]_, [2]_, [3]_
+            * 'ucurve' [4]_, [5]_
+
+    optimizer_obj : _OptimizerHelper
+        The object containing the fitting object to use and all relevant fields
+        for calling the baseline method.
+    method_kws : dict
+        A dictionary of keyword arguments to pass to the baseline method.
+    lam_range : numpy.ndarray, shape (P,)
+        The array of `lam` (or `alpha` for `beads`) values to sample.
     euclidean : bool, optional
-        _description_. Default is False.
+        Only used if `opt_method` is 'ucurve'. If False (default), the optimization metric
+        is the minimum of the sum of the normalized fidelity and penalty values [4]_, which is
+        equivalent to the minimum graph distance from the origin. If True, the metric is the
+        Euclidean distance from the origin, similar to [3]_ and [5]_.
 
     Returns
     -------
-    _type_
-        _description_
+    baseline : numpy.ndarray, shape (N,)
+        The baseline calculated with the optimum parameter.
+    params : dict
+        A dictionary with the following items:
+
+        * 'optimal_parameter': float
+            The `lam` value that minimized the computed metric.
+        * 'metric': numpy.ndarray, shape (P,)
+            The computed metric for each `lam` value tested.
+        * 'method_params': dict
+            A dictionary containing the output parameters for the optimal fit.
+            Items will depend on the selected `method`.
+        * 'fidelity': numpy.ndarray, shape (P,)
+            The computed non-normalized fidelity term for each `lam` value tested. For
+            most algorithms within pybaselines, this is equivalent to the weighted residual
+            sum of squares (eg. ``sum(weights * (data - baseline)**2)``)
+        * 'penalty': numpy.ndarray, shape (P,)
+            The computed non-normalized penalty values for each `lam` value tested.
 
     References
     ----------
-    .. [1] Park, A., et al. Automatic Selection of Optimal Parameter for Baseline Correction using
-           Asymmetrically Reweighted Penalized Least Squares. Journal of the Institute of
-           Electronics and Information Engineers, 2016, 53(3), 124-131.
-    .. [2] Andriyana, Y., et al. P-splines quantile regression estimation in varying coefficient
-           models. TEST, 2014, 23(1), 153-194.
+    .. [1] Frasso, G., et al. L- and V-curves for optimal smoothing. Statistical Modelling, 2015,
+        15(1), 91-111.
+    .. [2] Hansen, P.C., et al. An adaptive pruning algorithm for the discrete L-curve criterion.
+        Journal of Computational and Applied Mathematics, 2007, 198, 483-492.
+    .. [3] Belge, M., et al. Efficient determination of multiple regularization parameters in a
+        generalized L-curve framework. Inverse Problems, 2002, 18, 1161-1183.
+    .. [4] Park, A., et al. Automatic Selection of Optimal Parameter for Baseline Correction using
+        Asymmetrically Reweighted Penalized Least Squares. Journal of the Institute of
+        Electronics and Information Engineers, 2016, 53(3), 124-131.
+    .. [5] Andriyana, Y., et al. P-splines quantile regression estimation in varying coefficient
+        models. TEST, 2014, 23(1), 153-194.
 
     """
-    if 'pspline' in method or method in ('mixture_model', 'irsqr'):
-        spline_fit = True
-    else:
-        spline_fit = False
+    method_signature = optimizer_obj.method_signature.parameters
+    spline_fit = 'spline_degree' in method_signature
 
-    using_drpls = 'drpls' in method
-    using_beads = method == 'beads'
-    if using_beads:
-        param_key = 'alpha'
-    else:
-        param_key = 'lam'
+    using_drpls = 'drpls' in optimizer_obj.method
+    using_beads = optimizer_obj.method == 'beads'
+    if not using_beads:
         # some methods have different defaults, so have to inspect them
-        method_signature = inspect.signature(baseline_func).parameters
-        diff_order = method_kws.get(
-            'diff_order', method_signature['diff_order'].default
-        )
+        diff_order = method_kws.get('diff_order', method_signature['diff_order'].default)
 
     n_lams = len(lam_range)
     penalty = np.empty(n_lams)
     fidelity = np.empty(n_lams)
     for i, lam in enumerate(lam_range):
-        fit_baseline, fit_params = baseline_func(y, **{param_key: lam}, **method_kws)
+        fit_baseline, fit_params = optimizer_obj.method_call(
+            y, **{optimizer_obj.method_param: lam}, **method_kws
+        )
         if using_beads:
             fit_penalty = sum(fit_params['penalty'])
             fit_fidelity = fit_params['fidelity']
@@ -924,100 +1019,148 @@ def _optimize_ucurve(y, opt_method, method, method_kws, baseline_func, baseline_
                 # have to ensure sort order of the fit baseline since
                 # diff(y_ordered) != diff(y_disordered); spline coefficients are always
                 # sorted since they correspond to sorted x-values
-                penalized_object = _sort_array(fit_baseline, baseline_obj._sort_order)
+                penalized_object = _sort_array(fit_baseline, optimizer_obj.fitter._sort_order)
 
             # Park, et al. multiplied the penalty by lam (Equation 8), but I think that may have
             # been a typo since it otherwise favors low lam values and does not produce a
-            # penalty plot shown in Figure 4 in the Park, et al. reference
-            partial_penalty = np.diff(penalized_object, diff_order)
-            fit_penalty = partial_penalty @ partial_penalty
-
-            residual = y - fit_baseline
-            if 'weights' in fit_params:
-                fit_fidelity = fit_params['weights'] @ residual**2
-            else:
-                fit_fidelity = residual @ residual
-
+            # penalty plot shown in Figure 4 in the Park, et al. reference. Also all other
+            # L-curve-based papers omit lam from the penalty term
+            fit_penalty = _wrss(np.diff(penalized_object, diff_order))
+            fit_fidelity = _wrss(y - fit_baseline, fit_params.get('weights', None))
             if using_drpls:
                 if spline_fit:  # still need to sort the baseline
-                    additional_fidelity = np.diff(
-                        _sort_array(fit_baseline, baseline_obj._sort_order), 1
-                    )
+                    sorted_baseline = _sort_array(fit_baseline, optimizer_obj.fitter._sort_order)
                 else:
-                    additional_fidelity = np.diff(penalized_object, 1)
-                fit_fidelity += additional_fidelity @ additional_fidelity
+                    sorted_baseline = penalized_object
+                # TODO need to revisit this; should the additional residual penalty be
+                # fidelity or penalty? The penalty is technically independent of lam, so
+                # fidelity makes more sense
+                fit_fidelity += _wrss(np.diff(sorted_baseline, 1))
 
         penalty[i] = fit_penalty
         fidelity[i] = fit_fidelity
 
-    # add fidelity and penalty to params before potentially normalizing
+    # add fidelity and penalty to params before further processing
     params = {'fidelity': fidelity, 'penalty': penalty}
-    if lam_range.size > 1:
-        penalty = (penalty - penalty.min()) / (penalty.max() - penalty.min())
-        fidelity = (fidelity - fidelity.min()) / (fidelity.max() - fidelity.min())
-    if euclidean:
-        metric = np.sqrt(fidelity**2 + penalty**2)
-    else:  # graph distance from the origin, ie. only travelling along x and y axes
-        metric = fidelity + penalty
+    if opt_method == 'ucurve':
+        penalty = (penalty - penalty.min()) / max(np.ptp(penalty), np.finfo(float).eps)
+        fidelity = (fidelity - fidelity.min()) / max(np.ptp(fidelity), np.finfo(float).eps)
+        if euclidean:
+            metric = np.sqrt(fidelity**2 + penalty**2)
+        else:  # graph distance from the origin, ie. only travelling along x and y axes
+            metric = fidelity + penalty
+    else:
+        # use gradient instead of finite difference for V-curve so metric and tested
+        # values are the same size, and also matches 2D implementation
+        step = np.log10(lam_range[1] / lam_range[0])
+        # using edge_order=2 typically produces larger values on the edges -> reduces chance edges
+        # are accidentally selected as minima
+        penalty_diff = np.gradient(np.log10(penalty), step, edge_order=2)
+        fidelity_diff = np.gradient(np.log10(fidelity), step, edge_order=2)
+        if opt_method == 'vcurve':
+            metric = np.sqrt(penalty_diff**2 + fidelity_diff**2)
+        else:
+            penalty_diff2 = np.gradient(penalty_diff, step, edge_order=2)
+            fidelity_diff2 = np.gradient(fidelity_diff, step, edge_order=2)
+            # metric is the negative curvature of the line with x,y = fidelity,penalty; negative
+            # so that all metrics are minimized; the equation is slightly different (ignoring
+            # the negative) than sometimes shown since it's often defined with
+            # x,y = sqrt(fidelity),sqrt(penalty), but that just introduces a factor of 2
+            # within the curvature equation and still gives the same maximum index;
+            # NOTE less noisy to use gradients rather than interpolating cubic splines for
+            # large steps, but can have spurious values for small steps; using splines is a
+            # bit more opinionated though, so leave it to users
+            metric = -(
+                (fidelity_diff * penalty_diff2 - penalty_diff * fidelity_diff2)
+                / np.maximum((penalty_diff**2 + fidelity_diff**2)**(3 / 2), np.finfo(float).eps)
+            )
 
     best_lam = lam_range[np.argmin(metric)]
-    baseline, best_params = baseline_func(y, **{param_key: best_lam}, **method_kws)
+    baseline, best_params = optimizer_obj.method_call(
+        y, **{optimizer_obj.method_param: best_lam}, **method_kws
+    )
     params.update({'optimal_parameter': best_lam, 'metric': metric, 'method_params': best_params})
 
     return baseline, params
 
 
-def _optimize_ed(y, opt_method, method, method_kws, baseline_func, baseline_obj,
-                  lam_range, rho, n_samples):
+def _optimize_gcv(y, optimizer_obj, method_kws, lam_range, gcv_scale, n_samples):
     """
-    Optimizes the regularization coefficient using criteria based on the effective dimension.
+    Optimizes the regularization coefficient using generalized cross validation (GCV).
 
     Parameters
     ----------
-    y : _type_
-        _description_
-    opt_method : {'gcv', 'bic'}
-        _description_
-    method : _type_
-        _description_
-    method_kws : _type_
-        _description_
-    baseline_func : _type_
-        _description_
-    baseline_obj : _Algorithm
-        _description_
-    lam_range : _type_
-        _description_
-    rho : _type_, optional
-        _description_. Default is None.
-    n_samples : _type_, optional
-        _description_.
+    y : numpy.ndarray, shape (N,)
+        The data to fit.
+    optimizer_obj : _OptimizerHelper
+        The object containing the fitting object to use and all relevant fields
+        for calling the baseline method.
+    method_kws : dict
+        A dictionary of keyword arguments to pass to the baseline method.
+    lam_range : numpy.ndarray, shape (P,)
+        The array of `lam` (or `alpha` for `beads`) values to sample.
+    gcv_scale : float, optional
+        The multiplier on the effective degrees of freedom
+        (edf) for the modified generalized cross validation (mGCV) criteria. A value of
+        1 (default) defines normal GCV, while higher values of `gcv_scale` stabilize the
+        scores to make a single, global minimum value more likely. For smoothing, [1]_
+        suggests using a value of 1.3 if ``len(data)`` is less than 100, otherwise 2; for
+        baseline correction, larger values up to 5 or 10 empirically provide suitable results.
+    n_samples : int, optional
+        If 0 (default), will calculate the effective
+        degrees of freedom (edf) using the analytical trace. Otherwise, will use stochastic
+        trace estimation with a matrix of (`N`, `n_samples`) Rademacher random variables. Only
+        speeds up the edf calculation for `method` values that use non-symmetric matrices,
+        such as `drpls` and `aspls`.
 
     Returns
     -------
-    _type_
-        _description_
+    baseline : numpy.ndarray, shape (N,)
+        The baseline calculated with the optimum parameter.
+    params : dict
+        A dictionary with the following items:
+
+        * 'optimal_parameter': float
+            The `lam` value that minimized the computed metric.
+        * 'metric': numpy.ndarray, shape (P,)
+            The computed metric for each `lam` value tested.
+        * 'method_params': dict
+            A dictionary containing the output parameters for the optimal fit.
+            Items will depend on the selected `method`.
+        * 'wrss': numpy.ndarray, shape (P,)
+            The weighted residual sum of squares (eg. ``sum(weights * (data - baseline)**2)``)
+            for each `lam` value tested.
+        * 'edf': numpy.ndarray, shape (P,)
+            The effective degrees of freedom for the linear system for each `lam` value tested.
 
     Raises
     ------
     ValueError
-        _description_
+        Raised if `gcv_scale` is less than 1.
     NotImplementedError
-        _description_
+        Raised if using `beads` as the baseline correction method.
+
+    References
+    ----------
+    .. [1] Lukas, M., et al. Practical use of robust GCV and modified GCV for spline
+            smoothing. Computational Statistics, 2016, 31, 269-289.
+
+    Wei, J., et al. Two-stage iteratively reweighted smoothing splines for baseline correction.
+    Chemometrics and Intelligent Laboratory Systems, 2022, 227, 104606.
+
+    Eilers, P. A Perfect Smoother. Analytical Chemistry, 2003, 75(14), 3631-3636.
 
     """
-    use_gcv = opt_method == 'gcv'
-    if use_gcv:
-        if rho is None:
-            # selection of rho based on https://doi.org/10.1007/s00180-015-0577-7
-            rho = 1.3 if baseline_obj._size < 100 else 2.
-        else:
-            if rho < 1:
-                raise ValueError('rho must be >= 1')
+    if gcv_scale is None:
+        # selection of gcv_scale based on https://doi.org/10.1007/s00180-015-0577-7
+        gcv_scale = 1.3 if optimizer_obj.fitter._size < 100 else 2.
+    else:
+        if gcv_scale < 1:
+            raise ValueError('gcv_scale must be >= 1')
 
-    if method == 'beads':  # only supported for L-curve-based optimization options
+    if optimizer_obj.method == 'beads':  # only supported for L-curve-based optimization options
         raise NotImplementedError(
-            'optimize_pls does not support the beads method for GCV or BIC opt_method inputs'
+            'optimize_pls does not support the beads method for GCV opt_method'
         )
 
     n_lams = len(lam_range)
@@ -1026,31 +1169,22 @@ def _optimize_ed(y, opt_method, method, method_kws, baseline_func, baseline_obj,
     traces = np.empty(n_lams)
     wrss = np.empty(n_lams)
     for i, lam in enumerate(lam_range):
-        fit_baseline, fit_params = baseline_func(y, lam=lam, **method_kws)
+        fit_baseline, fit_params = optimizer_obj.method_call(
+            y, **{optimizer_obj.method_param: lam}, **method_kws
+        )
 
-        trace = fit_params['result'].effective_dimension(n_samples)
-        # TODO should fidelity calc be directly added to the result objects so that this
-        # can be handled directly?
-        fit_wrss = fit_params['weights'] @ (y - fit_baseline)**2
-        if use_gcv:
-            # GCV = (1/N) * RSS / (1 - rho * trace / N)**2 == RSS * N / (N - rho * trace)**2
-            # Note that some papers use different terms for fidelity (eg. RSS / N vs just RSS),
-            # within the actual minimized equation, but both Woltring
-            # (https://doi.org/10.1016/0141-1195(86)90098-7) and Eilers
-            # (https://doi.org/10.1021/ac034173t) use the same GCV score
-            # formulation for penalized splines and Whittaker smoothing, respectively (using a
-            # fidelity term of just RSS), so this should be correct
-            metric = fit_wrss * baseline_obj._size / (baseline_obj._size - rho * trace)**2
-        else:
-            # BIC = -2 * l + ln(N) * ED, where l == log likelihood and
-            # ED == effective dimension ~ trace
-            # log likelhood of Whittaker/P-Spline smoothing can be approximated from the result
-            # of fitting with lam=0, ie. RSS / N (see Eilers's original 1996 P-Spline paper)
-            # For Gaussian errors: BIC ~ N * ln(RSS / N) + ln(N) * trace
-            metric = (
-                baseline_obj._size * np.log(fit_wrss / baseline_obj._size)
-                + np.log(baseline_obj._size) * trace
-            )
+        trace = fit_params['result'].edf(n_samples)
+        fit_wrss = _wrss(y - fit_baseline, fit_params['weights'])
+        size = (fit_params['weights'] > 0).sum()
+        # GCV = (1/N) * RSS / (1 - gcv_scale * trace / N)**2
+        # == RSS * N / (N - gcv_scale * trace)**2
+        # Note that some papers use different terms for fidelity (eg. RSS / N vs just RSS),
+        # within the actual minimized equation, but both Woltring
+        # (https://doi.org/10.1016/0141-1195(86)90098-7) and Eilers
+        # (https://doi.org/10.1021/ac034173t) use the same GCV score
+        # formulation for penalized splines and Whittaker smoothing, respectively (using a
+        # fidelity term of just RSS), so this should be correct
+        metric = fit_wrss * size / (max(size - gcv_scale * trace, 1e-12))**2
 
         if metric < min_metric:
             min_metric = metric
@@ -1063,7 +1197,7 @@ def _optimize_ed(y, opt_method, method, method_kws, baseline_func, baseline_obj,
         wrss[i] = fit_wrss
 
     params = {
-        'optimal_parameter': best_lam, 'metric': metrics, 'trace': traces,
+        'optimal_parameter': best_lam, 'metric': metrics, 'edf': traces,
         'wrss': wrss, 'method_params': best_params
     }
 
@@ -1448,8 +1582,8 @@ def custom_bc(data, x_data=None, method='asls', regions=((None, None),), samplin
 
 
 @_optimizers_wrapper
-def optimize_pls(data, method='arpls', opt_method='U-Curve', min_value=4, max_value=7, step=0.5,
-                 method_kwargs=None, euclidean=False, rho=None, n_samples=0, x_data=None):
+def optimize_pls(data, method='arpls', opt_method='V-Curve', min_value=4, max_value=7, step=0.5,
+                 method_kwargs=None, euclidean=False, gcv_scale=1., n_samples=0, x_data=None):
     """
     Optimizes the regularization parameter for penalized least squares methods.
 
@@ -1460,12 +1594,13 @@ def optimize_pls(data, method='arpls', opt_method='U-Curve', min_value=4, max_va
     method : str, optional
         A string indicating the Whittaker-smoothing or spline method
         to use for fitting the baseline. Default is 'arpls'.
-    opt_method : {'U-Curve', 'GCV', 'BIC'}, optional
+    opt_method : {'V-Curve', 'L-Curve', 'U-Curve', 'GCV'}, optional
         The optimization method used to optimize `lam`. Supported methods are:
 
+        * 'V-Curve'
+        * 'L-Curve'
         * 'U-Curve'
         * 'GCV'
-        * 'BIC'
 
         Details on each optimization method are in the Notes section below.
     min_value : int or float, optional
@@ -1496,7 +1631,7 @@ def optimize_pls(data, method='arpls', opt_method='U-Curve', min_value=4, max_va
         be selected following [4]_, with the value being 1.3 if ``len(data)`` is less than
         100, otherwise 2.
     n_samples : int, optional
-        Only used if `opt_method` is 'GCV' or 'BIC'. If 0 (default), will calculate the
+        Only used if `opt_method` is 'GCV'. If 0 (default), will calculate the
         analytical trace. Otherwise, will use stochastic trace estimation with a matrix of
         (N, `n_samples`) Rademacher random variables (ie. either -1 or 1).
     x_data : array-like, shape (N,), optional
@@ -1526,10 +1661,10 @@ def optimize_pls(data, method='arpls', opt_method='U-Curve', min_value=4, max_va
             Only returned if `opt_method` is 'U-curve'. The computed non-normalized penalty
             values for each `lam` value tested.
         * 'wrss': numpy.ndarray, shape (P,)
-            Only returned if `opt_method` is 'GCV' or 'BIC'. The weighted residual sum of
+            Only returned if `opt_method` is 'GCV'. The weighted residual sum of
             squares (eg. ``sum(weights * (data - baseline)**2)``) for each `lam` value tested.
-        * 'trace': numpy.ndarray, shape (P,)
-            Only returned if `opt_method` is 'GCV' or 'BIC. The computed trace of the smoother
+        * 'edf': numpy.ndarray, shape (P,)
+            Only returned if `opt_method` is 'GCV'. The computed trace of the smoother
             matrix for each `lam` value tested, which signifies the effective dimension
             for the system.
 
@@ -1538,7 +1673,7 @@ def optimize_pls(data, method='arpls', opt_method='U-Curve', min_value=4, max_va
     ValueError
         Raised if `opt_method` is 'GCV' and the input `rho` is less than 1.
     NotImplementedError
-        Raised if `method` is 'beads' and `opt_method` is 'GCV' or 'BIC'.
+        Raised if `method` is 'beads' and `opt_method` is 'GCV'.
 
     See Also
     --------

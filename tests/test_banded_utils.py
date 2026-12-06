@@ -6,6 +6,7 @@ Created on Dec. 11, 2021
 
 """
 
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -13,10 +14,11 @@ from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 from scipy.interpolate import BSpline
 from scipy.linalg import cholesky_banded
+from scipy.sparse import issparse
 from scipy.sparse.linalg import spsolve
 
-from pybaselines import _banded_utils, _spline_utils
-from pybaselines._banded_solvers import penta_factorize
+from pybaselines import _banded_utils, _spline_utils, results
+from pybaselines._banded_linalg import penta_factorize
 from pybaselines._compat import dia_object, diags, identity
 
 
@@ -119,7 +121,7 @@ def test_diff_penalty_matrix(data_size, diff_order):
 
     output = _banded_utils.diff_penalty_matrix(data_size, diff_order)
 
-    assert_allclose(expected_matrix.toarray(), output.toarray(), rtol=1e-12, atol=1e-12)
+    assert_allclose(expected_matrix.toarray(), output.toarray(), rtol=1e-16, atol=1e-16)
 
 
 @pytest.mark.parametrize('data_size', (3, 6))
@@ -132,12 +134,56 @@ def test_diff_penalty_matrix_too_few_data(data_size, diff_order):
     if data_size <= diff_order:
         with pytest.raises(ValueError):
             _banded_utils.diff_penalty_matrix(data_size, diff_order)
-        # the actual matrix should be just zeros
-        actual_result = np.zeros((data_size, data_size))
-        assert_allclose(actual_result, expected_matrix.toarray(), rtol=1e-12, atol=1e-12)
     else:
         output = _banded_utils.diff_penalty_matrix(data_size, diff_order)
-        assert_allclose(output.toarray(), expected_matrix.toarray(), rtol=1e-12, atol=1e-12)
+        assert_allclose(output.toarray(), expected_matrix.toarray(), rtol=1e-16, atol=1e-16)
+
+
+@pytest.mark.parametrize('data_size', (10, 51))
+@pytest.mark.parametrize('diff_order', (1, 2, 3, 4))
+def test_diff_penalty_matrix_mask(data_size, diff_order):
+    """Ensures mask is correctly propagated for diff_penalty_matrix."""
+    rng = np.random.default_rng(1234)
+    y = rng.normal(0., 0.5, data_size)
+    mask = rng.choice([True, False], data_size, p=[0.3, 0.7])
+
+    # any point in the masked regions should propagate nan and be removed
+    diff_y = np.diff(np.where(mask, np.nan, y), diff_order)
+    nan_mask = np.isnan(diff_y)
+    diff_y[nan_mask] = 0
+
+    diff_matrix = _banded_utils.difference_matrix(data_size, diff_order)
+    expected_matvec = diff_matrix.T @ diff_y
+    expected_mat = diff_matrix.T @ diags(~nan_mask, dtype=int) @ diff_matrix
+
+    output = _banded_utils.diff_penalty_matrix(data_size, diff_order, mask=mask)
+    matvec = output @ y
+
+    assert issparse(output)
+    assert_allclose(output.toarray(), expected_mat.toarray(), rtol=0, atol=1e-16)
+    assert_allclose(matvec, expected_matvec, rtol=5e-14, atol=1e-16)
+
+
+@pytest.mark.parametrize('data_size', (10, 51))
+@pytest.mark.parametrize('diff_order', (1, 2, 3, 4))
+def test_diff_penalty_matrix_mask_fit_all(data_size, diff_order):
+    """Ensures a mask that fits all points should exactly reproduce D.T @ D."""
+    rng = np.random.default_rng(1234)
+    y = rng.normal(0., 0.5, data_size)
+    mask = np.zeros_like(y, dtype=bool)
+
+    diff_matrix = _banded_utils.difference_matrix(data_size, diff_order)
+    expected_mat = diff_matrix.T @ diff_matrix
+    expected_matvec = expected_mat @ y
+
+    output = _banded_utils.diff_penalty_matrix(data_size, diff_order, mask=mask)
+    matvec = output @ y
+
+    assert issparse(output)
+    assert_allclose(output.toarray(), expected_mat.toarray(), rtol=0, atol=1e-16)
+    # NOTE no clue why the two matvecs have such a large rtol difference when the two
+    # matrices are the exact same...
+    assert_allclose(matvec, expected_matvec, rtol=5e-14, atol=1e-16)
 
 
 def test_shift_rows_2_diags():
@@ -432,7 +478,8 @@ def test_difference_matrix_order_neg():
         _banded_utils.difference_matrix(10, diff_order=-2)
 
 
-def test_difference_matrix_order_over():
+@pytest.mark.parametrize('making_penalty', (True, False))
+def test_difference_matrix_order_over(making_penalty):
     """
     Tests the (n + 1)th order differential matrix against the actual representation.
 
@@ -441,10 +488,14 @@ def test_difference_matrix_order_over():
     following a similar logic as np.diff.
 
     """
-    diff_matrix = _banded_utils.difference_matrix(10, 11).toarray()
-    actual_matrix = np.empty(shape=(0, 10))
+    if making_penalty:
+        with pytest.raises(ValueError, match='data size must be greater'):
+            _banded_utils.difference_matrix(10, 11, making_penalty=making_penalty)
+    else:
+        diff_matrix = _banded_utils.difference_matrix(10, 11, making_penalty=making_penalty)
+        actual_matrix = np.empty(shape=(0, 10))
 
-    assert_array_equal(diff_matrix, actual_matrix)
+        assert_array_equal(diff_matrix.toarray(), actual_matrix)
 
 
 def test_difference_matrix_size_neg():
@@ -465,11 +516,14 @@ def test_difference_matrix_formats(form):
 
 
 def check_penalized_system(penalized_system, expected_penalty, lam, diff_order,
-                           allow_lower, reverse_diags, padding, using_penta, data_size):
+                           allow_lower, reverse_diags, padding, using_penta, data_size,
+                           symmetric=None):
     """Tests a PenalizedSystem object with the expected values."""
     expected_padded_penalty = lam * _banded_utils._pad_diagonals(
         expected_penalty, padding, lower_only=allow_lower
     )
+    if symmetric is None:
+        symmetric = allow_lower
 
     assert penalized_system._num_bases == data_size
     assert penalized_system.shape == (data_size,)
@@ -480,6 +534,7 @@ def check_penalized_system(penalized_system, expected_penalty, lam, diff_order,
     assert penalized_system.diff_order == diff_order
     assert penalized_system.num_bands == diff_order + max(0, padding)
     assert penalized_system.using_penta == using_penta
+    assert penalized_system.symmetric == symmetric
     assert_allclose(
         penalized_system.main_diagonal,
         penalized_system.penalty[penalized_system.main_diagonal_index], rtol=1e-12, atol=1e-12
@@ -620,7 +675,8 @@ def test_penalized_system_setup_pentadiagonal(diff_order, allow_lower, reverse_d
             )
         check_penalized_system(
             penalized_system, expected_penalty, lam, diff_order, actual_lower,
-            reverse_diags, padding, using_penta=diff_order == 2, data_size=data_size
+            reverse_diags, padding, using_penta=diff_order == 2, data_size=data_size,
+            symmetric=allow_lower
         )
         # also check that the reset_diagonal method performs similarly
         with mock.patch.object(_banded_utils, '_HAS_NUMBA', True):
@@ -630,7 +686,8 @@ def test_penalized_system_setup_pentadiagonal(diff_order, allow_lower, reverse_d
             )
         check_penalized_system(
             initial_system, expected_penalty, lam, diff_order, actual_lower,
-            reverse_diags, padding, using_penta=diff_order == 2, data_size=data_size
+            reverse_diags, padding, using_penta=diff_order == 2, data_size=data_size,
+            symmetric=allow_lower
         )
 
     # mock not having numba to check that the solver is not used even if the input
@@ -1040,6 +1097,107 @@ def test_penalized_system_factorize_solve(data_fixture, diff_order, allow_lower,
 
     output = penalized_system.factorized_solve(output_factorization, weights * y)
     assert_allclose(output, expected_solution, rtol=2e-7, atol=1e-10)
+
+
+@pytest.mark.parametrize('allow_penta', (True, False))
+@pytest.mark.parametrize('allow_lower', (True, False))
+@pytest.mark.parametrize('condition_enum', (0, 1, 2))
+def test_WH_comparison(condition_enum, allow_lower, allow_penta):
+    """
+    Compares PenalizedSystem fit against the R package 'WH'.
+
+    The R code to generate the values are::
+
+        library(WH)
+
+        options(digits=14)
+        file_path = r"(unquoted file path here)"
+        y = read.csv(file_path, header=FALSE)$V1
+        x = seq(-1, 1, length.out=length(y))
+        wts = rep(1, length(y))
+        diff_lamEnum = matrix(
+        c(c(2, 0), c(3, 0), c(2, 1)),
+        nrow=3, byrow=TRUE
+        )
+        for (row in 1:nrow(diff_lamEnum)){
+            condition = diff_lamEnum[row,]
+            if (condition[2] == 0) {lam = 0.1}
+            else {lam = NULL}
+            fit = WH(y=y, wt=wts, criterion="GCV", lambda=lam, q=condition[1])
+
+            # and save fit$y_hat
+            print(c(fit$lambda, fit$diagnosis$GCV, fit$diagnosis$sum_edf, fit$diagnosis$dev))
+        }
+
+    using WH version 2.0.0 and R version 4.2.3.
+
+    Note that the third condition used GCV to estimate the optimal lam in R, which is also
+    used by the test "tests/test_optimizers.py::TestOptimizePLS::test_gcv" for
+    `weight_enum=0`, so if updating this test, that test will likewise need updated.
+
+    """
+    diff_lamEnum = ((2, 0), (3, 0), (2, 1))
+    edfs = (35.937502789803375, 29.849744806327031, 29.138156309150428)
+    diff_order, lam_enum = diff_lamEnum[condition_enum]
+    lam = 0.1 if lam_enum == 0 else 0.249364010297557
+
+    x = np.linspace(0, 10 * np.pi, 50)
+    y = np.sin(x) + np.random.default_rng(0).normal(0, 0.3, len(x))
+    weights = np.ones_like(y)
+
+    system = _banded_utils.PenalizedSystem(
+        y.size, lam=lam, diff_order=diff_order, allow_lower=allow_lower, allow_penta=allow_penta
+    )
+    fit = system.solve(y, weights)
+
+    expected_output = np.loadtxt(
+        Path(__file__).parent.joinpath(f'data/WH_diff{diff_order}_lam{lam_enum}.csv'),
+        delimiter=','
+    )
+    assert_allclose(fit, expected_output, rtol=1e-13, atol=1e-13)
+
+    edf = results.WhittakerResult(system, weights=weights).edf(n_samples=0)
+    assert_allclose(edf, edfs[condition_enum], rtol=1e-13, atol=1e-13)
+
+
+@pytest.mark.parametrize('allow_penta', (True, False))
+@pytest.mark.parametrize('allow_lower', (True, False))
+@pytest.mark.parametrize('weight_enum', (0, 1))
+def test_WH_weighted_comparison(weight_enum, allow_lower, allow_penta):
+    """
+    Compares weighted PenalizedSystem fit against the R package 'WH'.
+
+    Same R code as `test_WH_comparison` except sets
+    ``wts[10:20] = if(weight_enum == 0){0} else{0.5}`` before fitting, only uses
+    `diff_order=2`, and uses GCV to calculate `lam`. Used WH version 2.0.0 and R version 4.2.3.
+
+    Note that this used GCV to estimate the optimal lam in R, which is also used
+    by the test "tests/test_optimizers.py::TestOptimizePLS::test_gcv" for
+    `weight_enum=1,2`, so if updating this test, those tests will likewise need updated.
+
+    """
+    x = np.linspace(0, 10 * np.pi, 50)
+    y = np.sin(np.linspace(0, 10 * np.pi, 50)) + np.random.default_rng(0).normal(0, 0.3, len(x))
+    weights = np.ones_like(y)
+    weights[9:20] = 0 if weight_enum == 0 else 0.5
+    lam = 0.161447222423454 if weight_enum == 0 else 0.18222712865323
+
+    system = _banded_utils.PenalizedSystem(
+        y.size, lam=lam, diff_order=2, allow_lower=allow_lower, allow_penta=allow_penta
+    )
+
+    fit = system.solve(y, weights=weights)
+
+    expected_output = np.loadtxt(
+        Path(__file__).parent.joinpath(f'data/WH_wt{weight_enum}.csv'), delimiter=','
+    )
+
+    assert_allclose(fit, expected_output, rtol=1e-13, atol=1e-13)
+    edf = results.WhittakerResult(system, weights=weights).edf(n_samples=0)
+    assert_allclose(
+        edf, 25.886100950162117 if weight_enum == 0 else 30.31931076759921,
+        rtol=1e-13, atol=1e-13
+    )
 
 
 @pytest.mark.parametrize('dtype', (float, np.float32))

@@ -6,13 +6,18 @@ Created on March 20, 2021
 
 """
 
+from contextlib import nullcontext
+from pathlib import Path
+
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
 from pybaselines import Baseline, optimizers, polynomial, utils
 
-from .base_tests import BaseTester, InputWeightsMixin, ensure_deprecation
+from .base_tests import (
+    BaseTester, InputWeightsMixin, ensure_deprecation, gaussian_alt, snr_to_sigma
+)
 
 
 class OptimizerInputWeightsMixin(InputWeightsMixin):
@@ -151,6 +156,44 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
             rtol=1e-12, atol=1e-14
         )
 
+    @pytest.mark.parametrize('average_dataset', (True, False))
+    @pytest.mark.parametrize('use_mask', (True, False))
+    def test_replicate_data(self, average_dataset, use_mask):
+        """Ensures logic within collab_pls by fitting several of the same data.
+
+        Whether average_dataset is True or False, fitting repeats of the same data should
+        result in collab_pls producing the same fit as simply calling the underlying method.
+
+        Note that TestCollabPLS technically already uses repeated y-datasets for self.y, but set
+        the repeated y in this test in case the setup ever changes.
+
+        """
+        repeats = 5
+        multi_y = np.repeat(self.y[0][None, :], repeats, axis=0)
+        if use_mask:
+            mask = np.zeros_like(self.y[0], dtype=bool)
+            mask[5:30] = True
+        else:
+            mask = None
+        fitter = self.algorithm_base(mask=mask)
+
+        fit, params = fitter.collab_pls(
+            multi_y, average_dataset=average_dataset, method='asls'
+        )
+        fit_single, params_single = fitter.asls(self.y[0])
+
+        assert_allclose(
+            fit, np.repeat(fit_single[None, :], repeats, axis=0), atol=1e-15, rtol=1e-15
+        )
+        assert_allclose(
+            params['average_weights'], params_single['weights'], atol=1e-15, rtol=1e-15
+        )
+        assert_allclose(
+            params['method_params']['weights'],
+            np.repeat(params_single['weights'][None, :], repeats, axis=0),
+            atol=1e-15, rtol=1e-15
+        )
+
 
 class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
     """Class for testing optimize_extended_range baseline."""
@@ -187,10 +230,7 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Tests all methods that should work with optimize_extended_range."""
         # reduce number of calculations since this is just checking that calling works
         kwargs = {'min_value': 1, 'max_value': 3}
-        # use height_scale=0.1 to avoid exponential overflow warning for arpls and aspls
-        output, params = self.class_func(
-            self.y, method=method, height_scale=0.1, **kwargs, **self.kwargs
-        )
+        output, params = self.class_func(self.y, method=method, **kwargs, **self.kwargs)
         for key in ('weights', 'alpha', 'signal', 'mask', 'opening'):
             if key in params['method_params']:
                 assert self.y.shape == params['method_params'][key].shape
@@ -311,46 +351,21 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         assert params2['optimal_parameter'] <= max_value
 
     @pytest.mark.parametrize('method', ('asls', 'modpoly'))
-    def test_min_max_ordering(self, method):
-        """Ensures variable ordering handles min and max values correctly."""
-        min_value = 2
-        max_value = 6
-        fit_1, params_1 = self.class_func(
-            self.y, method=method, min_value=min_value, max_value=max_value
-        )
-        # should simply do the fittings in the reversed order; subtract 1 from
-        # min and max values since np.arange(min, max) == np.arange(min - 1, max - 1, -1)[::-1]
-        fit_2, params_2 = self.class_func(
-            self.y, method=method, min_value=max_value - 1, max_value=min_value - 1, step=-1
-        )
-
-        # fits and optimal parameter should be the same
-        assert_allclose(fit_2, fit_1, rtol=1e-12, atol=1e-12)
-        assert_allclose(
-            params_1['optimal_parameter'], params_2['optimal_parameter'], rtol=1e-12, atol=1e-12
-        )
-        # rmse should be reversed
-        assert_allclose(params_1['rmse'], params_2['rmse'][::-1], rtol=1e-8, atol=1e-12)
-
-    @pytest.mark.parametrize('method', ('asls', 'modpoly'))
     def test_no_step(self, method):
         """Ensures a fit is still done if step is zero or min and max values are equal."""
         min_value = 2
         # case 1: step == 0
-        with pytest.warns(utils.ParameterWarning):
-            fit_1, params_1 = self.class_func(
-                self.y, method=method, min_value=min_value, max_value=min_value + 5, step=0
-            )
+        fit_1, params_1 = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=min_value + 5, step=0
+        )
         # case 2: min and max value are equal
-        with pytest.warns(utils.ParameterWarning):
-            fit_2, params_2 = self.class_func(
-                self.y, method=method, min_value=min_value, max_value=min_value
-            )
+        fit_2, params_2 = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=min_value
+        )
         # case 3: step is too large
-        with pytest.warns(utils.ParameterWarning):
-            fit_3, params_3 = self.class_func(
-                self.y, method=method, min_value=min_value, max_value=min_value + 1, step=5
-            )
+        fit_3, params_3 = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=min_value + 1, step=5
+        )
 
         # fits, optimal parameter, and rmse should all be the same
         assert_allclose(fit_2, fit_1, rtol=1e-12, atol=1e-12)
@@ -394,6 +409,62 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         # both methods should have the same number of tested values
         assert len(params_3['rmse']) == len(expected_tested_values)
 
+    @ensure_deprecation(1, 5)  # change expected_step in v1.5 when the default behavior changes
+    @pytest.mark.parametrize('method', ('asls', 'modpoly'))
+    def test_default_step(self, method):
+        """Ensures default step is determined by the type of baseline method."""
+        min_value = 1
+        max_value = 5
+        expected_step = 1  # NOTE in v1.5, change to: 0.5 if method == 'asls' else 1
+        expected_tested_values = np.arange(min_value, max_value, expected_step)
+
+        _, params = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=max_value
+        )
+        assert len(params['rmse']) == len(expected_tested_values)
+
+    def test_correctness(self):
+        """Compares the calculated optimal value to its literature example.
+
+        Data is based on Figure 3 of Zhang, et al., and the lam vs RMSE plot should
+        follow Figure 4.
+
+        References
+        ----------
+        Zhang, F., et al. An Automatic Baseline Correction Method Based on
+        the Penalized Least Squares Method. Sensors, 2020, 20(7), 2015.
+
+        """
+        x = np.linspace(0, 1200, 1200)
+        peaks = (
+            gaussian_alt(x, 2, 100, 20)
+            + gaussian_alt(x, 1, 200, 20)
+            + gaussian_alt(x, 2, 400, 40)
+            + gaussian_alt(x, 1, 500, 30)
+            + gaussian_alt(x, 4, 800, 50)
+            + gaussian_alt(x, 0.5, 1000, 15)
+            + gaussian_alt(x, 1, 1100, 20)
+        )
+        baseline = np.sin(np.pi * x / 1200)
+
+        noise = np.random.default_rng(0).normal(0, snr_to_sigma(30, peaks), x.shape)
+        y = peaks + baseline + noise
+
+        fit, params = self.algorithm_base().optimize_extended_range(
+            y, method='aspls', side='right', min_value=3, max_value=12.2, step=0.3,
+            width_scale=0.2, pad_kwargs={'extrapolate_window': 50},
+        )
+        assert isinstance(params['optimal_parameter'], float)
+
+        # with step used in paper, best value is 9.6; for a much smaller step size, the actual
+        # minimum is ~9.7-9.75
+        assert_allclose(
+            np.log10(params['optimal_parameter']), 9.7, rtol=1e-15, atol=0.1
+        )
+        # paper had min at ~0.002; difference could be due to noise differences etc, so just
+        # using this to detect changes internally
+        assert_allclose(params['rmse'].min(), 0.001, rtol=1e-15, atol=0.0005)
+
 
 def test_param_grid():
     """Ensures basic functionality of _param_grid."""
@@ -405,15 +476,18 @@ def test_param_grid():
     output = optimizers._param_grid(min_value, max_value, step, polynomial_fit=True)
 
     assert_array_equal(output, expected_values)
+    assert output.dtype == int
 
     output2 = optimizers._param_grid(min_value, max_value, step, polynomial_fit=False)
-    assert_allclose(output2, 10**expected_values, rtol=1e-15, atol=1e-15)
+    assert_allclose(output2, 10.**expected_values, rtol=1e-15, atol=1e-15)
+    assert output2.dtype == float
 
     # also ensure floats are properly handled
     step = 0.5
-    expected_values = 10**np.array([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5])
+    expected_values = 10.**np.array([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5])
     output3 = optimizers._param_grid(min_value, max_value, step, polynomial_fit=False)
     assert_allclose(output3, expected_values, rtol=1e-15, atol=1e-15)
+    assert output3.dtype == float
 
 
 @pytest.mark.parametrize('polynomial_fit', (True, False))
@@ -422,27 +496,57 @@ def test_param_grid_no_step(polynomial_fit):
     min_value = 2
     expected_value = np.array([min_value])
     if not polynomial_fit:
-        expected_value = 10.0**expected_value
+        expected_value = 10.**expected_value
 
     # case 1: step == 0
-    with pytest.warns(utils.ParameterWarning):
-        output1 = optimizers._param_grid(
-            min_value=min_value, max_value=min_value + 5, step=0, polynomial_fit=polynomial_fit
-        )
+    output1 = optimizers._param_grid(
+        min_value=min_value, max_value=min_value + 5, step=0, polynomial_fit=polynomial_fit
+    )
     # case 2: min and max value are equal
-    with pytest.warns(utils.ParameterWarning):
-        output2 = optimizers._param_grid(
-            min_value=min_value, max_value=min_value, step=1, polynomial_fit=polynomial_fit
-        )
+    output2 = optimizers._param_grid(
+        min_value=min_value, max_value=min_value, step=1, polynomial_fit=polynomial_fit
+    )
     # case 3: step is too large
-    with pytest.warns(utils.ParameterWarning):
-        output3 = optimizers._param_grid(
-            min_value=min_value, max_value=min_value + 1, step=5, polynomial_fit=polynomial_fit
-        )
+    output3 = optimizers._param_grid(
+        min_value=min_value, max_value=min_value + 1, step=5, polynomial_fit=polynomial_fit
+    )
 
     assert_allclose(output1, expected_value, rtol=1e-15, atol=1e-15)
     assert_allclose(output2, expected_value, rtol=1e-15, atol=1e-15)
     assert_allclose(output3, expected_value, rtol=1e-15, atol=1e-15)
+
+
+@pytest.mark.parametrize('polynomial_fit', (True, False))
+def test_param_grid_too_small_step(polynomial_fit):
+    """Ensures an exception is raised if less than the given minimum parameters are generated."""
+    min_value = 2
+    min_size = 3
+
+    # case 1: step == 0
+    with pytest.raises(
+        ValueError, match=f'the selected optimization method requires at least {min_size} values'
+    ):
+        optimizers._param_grid(
+            min_value=min_value, max_value=min_value + 5, step=0, polynomial_fit=polynomial_fit,
+            min_size=min_size
+        )
+    # case 2: min and max value are equal
+    with pytest.raises(
+        ValueError, match=f'the selected optimization method requires at least {min_size} values'
+    ):
+        optimizers._param_grid(
+            min_value=min_value, max_value=min_value, step=1, polynomial_fit=polynomial_fit,
+            min_size=min_size
+        )
+    # case 3: step is too large
+    with pytest.raises(
+        ValueError, match=f'the selected optimization method requires at least {min_size} values'
+    ):
+        optimizers._param_grid(
+            min_value=min_value, max_value=min_value + 1, step=5, polynomial_fit=polynomial_fit,
+            min_size=min_size
+
+        )
 
 
 @pytest.mark.parametrize('key', ('min_value', 'max_value', 'step'))
@@ -478,6 +582,30 @@ def test_param_grid_nonpoly_fails(key):
     kwargs[key] = 16
     with pytest.raises(ValueError):
         optimizers._param_grid(**kwargs, polynomial_fit=False)
+
+
+@pytest.mark.parametrize('polynomial_fit', (True, False))
+def test_param_grid_bounds_errors(polynomial_fit):
+    """Ensures a step < 0 or min_value > max_value both raise exceptions."""
+    with pytest.raises(ValueError, match='step must be >= 0'):
+        optimizers._param_grid(min_value=1, max_value=5, step=-1, polynomial_fit=polynomial_fit)
+
+    with pytest.raises(ValueError, match='max_value must be >= min_value'):
+        optimizers._param_grid(min_value=10, max_value=5, step=1, polynomial_fit=polynomial_fit)
+
+    with pytest.raises(ValueError, match='step must be >= 0'):
+        optimizers._param_grid(min_value=10, max_value=5, step=-1, polynomial_fit=polynomial_fit)
+
+
+@pytest.mark.parametrize('polynomial_fit', (True, False))
+def test_param_grid_min(polynomial_fit):
+    """Ensures correct behavior for minimum allowed min_value."""
+    if polynomial_fit:
+        context = pytest.raises(ValueError, match='min_value must be > 0')
+    else:
+        context = nullcontext()
+    with context:
+        optimizers._param_grid(min_value=-1, max_value=5, step=1, polynomial_fit=polynomial_fit)
 
 
 @pytest.mark.parametrize(
@@ -756,16 +884,18 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
     # will need to change checked_keys if default method is changed
     checked_method_keys = ('weights', 'tol_history', 'result', 'success')
     # by default only run a few optimization steps
-    required_kwargs = {'min_value': 2, 'max_value': 3}
+    required_kwargs = {'min_value': 2, 'max_value': 3.1}
 
-    @pytest.mark.parametrize('opt_method', ('U-curve', 'GCV', 'BIC'))
+    @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-curve', 'GCV'))
     def test_output(self, opt_method):
         """Ensures correct output parameters for different optimization methods."""
-        if opt_method in ('GCV', 'BIC'):
-            additional_keys = ['trace', 'wrss']
+        if opt_method in ('GCV',):
+            additional_keys = ['edf', 'wrss']
         else:
             additional_keys = ['penalty', 'fidelity']
-        super().test_output(additional_keys=additional_keys, opt_method=opt_method)
+        super().test_output(
+            additional_keys=additional_keys, opt_method=opt_method
+        )
 
     @pytest.mark.parametrize(
         'method',
@@ -785,10 +915,10 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
         elif 'alpha' in output[1]['method_params']:
             assert self.y.shape == output[1]['method_params']['alpha'].shape
 
-    @pytest.mark.parametrize('opt_method', ('U-Curve', 'GCV', 'BIC'))
+    @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-Curve', 'GCV'))
     def test_beads(self, opt_method):
         """Ensures beads is also supported for L-curve based optimization methods."""
-        if opt_method in ('GCV', 'BIC'):
+        if opt_method in ('GCV',):
             with pytest.raises(
                 NotImplementedError, match='optimize_pls does not support the beads method'
             ):
@@ -812,3 +942,267 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
         """Ensures method fails when an unknown opt_method is given."""
         with pytest.raises(ValueError):
             self.class_func(self.y, opt_method='aaaaa')
+
+    def test_param_in_kwargs_fails(self):
+        """Ensures `lam` or `alpha` in `method_kwargs` raises."""
+        with pytest.raises(ValueError, match='lam must not be specified'):
+            self.class_func(self.y, method='arpls', method_kwargs={'lam': 1})
+
+        with pytest.raises(ValueError, match='alpha must not be specified'):
+            self.class_func(self.y, method='beads', method_kwargs={'alpha': 1})
+
+    @pytest.mark.parametrize('opt_method', ('V-Curve', 'L-Curve', 'U-Curve', 'GCV'))
+    def test_single_value(self, opt_method):
+        """Ensures the behavior for all optimization methods if only a single value is fit.
+
+        GCV should work without issue, while all L-curve-based methods should raise.
+
+        """
+        min_val = 2.
+        if opt_method != 'GCV':
+            with pytest.raises(
+                    ValueError, match='the selected optimization method requires at least 3 values'
+                ):
+                self.class_func(
+                    self.y, method='asls', opt_method=opt_method, min_value=min_val, step=0
+                )
+            return
+        else:
+            fit, params = self.class_func(
+                self.y, method='asls', opt_method=opt_method, min_value=min_val, step=0
+            )
+        for key in ('metric', 'edf', 'wrss'):
+            assert key in params
+            value = params[key]
+            assert isinstance(value, np.ndarray)
+            assert value.shape == (1,)
+        assert isinstance(params['optimal_parameter'], float)
+
+        # should be same as just fitting the minimum value
+        single_fit, _ = self.algorithm_base().asls(self.y, lam=10.**min_val)
+        assert_allclose(fit, single_fit, rtol=1e-10, atol=1e-10)
+
+    @pytest.mark.parametrize('pspline', (True, False))
+    @pytest.mark.parametrize('opt_method', ('V-Curve', 'L-Curve'))
+    def test_lcurve_vcurve(self, pspline, opt_method):
+        """
+        Tests the L-curve and V-curve metrics against literature.
+
+        Data is based on Figure 3 from the reference; some of Frasso's and Eilers's
+        other V-curve/L-curve publications also have reference L-curves, but Frasso's
+        thesis had the easiest to reproduce figures.
+
+        Note that within Figure 3, the optimal lam values is stated to be ~7943.28 (10**3.9),
+        but from the metric plots, the optimum is ~1e4. Step size affects this, so just allow
+        an atol of 0.15 when comparing the optimal lam. Also `log` within the thesis refers
+        to `log10` rather than the natural log.
+
+        References
+        ----------
+        Frasso, G. Smoothing parameter selection using the L-curve. 2012, Leiden University,
+        MS Thesis. https://hdl.handle.net/1887/3597367.
+
+        """
+        x = np.linspace(0, 2 * np.pi, 200)
+        signal = 5 * np.sin(x)
+        noise = np.random.default_rng(0).normal(0, 0.5, x.size)
+        y = signal + noise
+        step = 0.25
+        kwargs = {'tol': np.inf}
+        if pspline:
+            # paper only used Whittaker smoothing, so set P-spline up so that it's equivalent to
+            # Whittaker smoothing
+            method = 'pspline_asls'
+            kwargs.update({'num_knots': len(y), 'spline_degree': 1})
+        else:
+            method = 'asls'
+
+        fit, params = self.algorithm_base().optimize_pls(
+            y, method=method, opt_method=opt_method, min_value=0, max_value=8, step=step,
+            method_kwargs=kwargs
+        )
+
+        assert_allclose(np.log10(params['optimal_parameter']), 4, rtol=1e-15, atol=0)
+        assert_allclose(fit, signal, rtol=1e-3, atol=0.3)
+
+        # simple tests for bounds of the L-curve based on Fig. 3b
+        log_penalty = np.log10(params['penalty'])
+        log_fidelity = np.log10(params['fidelity'])
+        assert log_penalty.min() > -7.5
+        assert log_penalty.max() < 0.9
+        assert log_fidelity.min() > 1.3
+        assert log_fidelity.max() < 3.1
+
+        # metric values will not match literature since V-curve in pybaselines uses gradient
+        # vs finite difference in lit; for L-curve, from Fig. 3, it also looks like Frasso is
+        # using finite difference for first and second derivatives since L-curve metric mas fewer
+        # points. So just use as an internal integration test
+        assert_allclose(
+            params['metric'][np.argmin(params['metric'])],
+            -12.397859585677859 if opt_method == 'L-Curve' else 0.09334637400749589,
+            rtol=1e-9, atol=1e-10
+        )
+
+    @pytest.mark.parametrize('baseline_type', (0, 1, 2))
+    @pytest.mark.parametrize('pspline', (True, False))
+    def test_ucurve(self, pspline, baseline_type):
+        """
+        Tests the U-curve metric against literature.
+
+        Data is expected to follow Figure 5 from Park, et al.
+
+        References
+        ----------
+        Park, A., et al. Automatic Selection of Optimal Parameter for Baseline Correction
+        using Asymmetrically Reweighted Penalized Least Squares. Journal of the Institute
+        of Electronics and Information Engineers, 2016, 53(3), 124-131.
+
+        """
+        x = np.linspace(1, 1000, 1000)
+        signal = (
+            utils.gaussian(x, 200, 200, 5)
+            + utils.gaussian(x, 200, 400, 20)
+            + utils.gaussian(x, 400, 800, 10)
+        )
+        if baseline_type == 0:
+            baseline = utils.gaussian(x, x + 100, 0, 1200)
+            # taken as minimum point from Fig. 5(a); Table 1 suggests that lam_opt=7, but
+            # that's based on RMSE with the fit, not based on the calculated metric
+            lam_opt = 6.5
+        elif baseline_type == 1:
+            baseline = utils.gaussian(x, 1000, 600, 400)
+            lam_opt = 7
+        else:
+            baseline = utils.gaussian(x, 800, 100, 300) + utils.gaussian(x, 1000, 900, 300)
+            lam_opt = 6
+
+        noise = np.random.default_rng(0).normal(0, snr_to_sigma(10, signal), x.size)
+        y = signal + baseline + noise
+        kwargs = {}
+        if pspline:
+            # paper only used Whittaker smoothing, so set P-spline up so that it's equivalent to
+            # Whittaker smoothing
+            method = 'pspline_arpls'
+            kwargs.update({'num_knots': len(y), 'spline_degree': 1})
+        else:
+            method = 'arpls'
+
+        fit, params = self.algorithm_base().optimize_pls(
+            y, method=method, opt_method='U-curve', min_value=3, max_value=12.4, step=0.5,
+            method_kwargs=kwargs
+        )
+
+        assert_allclose(np.log10(params['optimal_parameter']), lam_opt, rtol=0, atol=0.1)
+
+        # not universal, but for the tested baselines, the metric never exceeds 1 (see Fig. 5)
+        assert params['metric'].min() >= 0
+        assert params['metric'].max() <= 1
+
+    @pytest.mark.parametrize('pspline', (True, False))
+    @pytest.mark.parametrize('weight_enum', (0, 1, 2))
+    def test_gcv(self, weight_enum, pspline):
+        """
+        Compares against the 'WH' R package for ensuring GCV calculation is correct.
+
+        The R code to generate the values are::
+
+            library(WH)
+
+            options(digits=14)
+            file_path = r"(unquoted file path here)"
+            y = read.csv(file_path, header=FALSE)$V1
+            wts = rep(1, length(y))
+            for(i in 0:2){
+                if (i == 0) {
+                    fill_value = 1
+                } else if (i == 1) {
+                    fill_value = 0
+                } else {
+                    fill_value = 0.5
+                }
+                wts[60:120] = fill_value
+                fit = WH(y=y, wt=wts, criterion="GCV")
+                # ref_lam, ref_metric, ref_edf, ref_wrss
+                print(c(fit$lambda, fit$diagnosis$GCV, fit$diagnosis$sum_edf, fit$diagnosis$dev))
+            }
+
+        using WH version 2.0.0 and R version 4.2.3.
+
+        Alternatively, could use the 'mgcv' R package, in which case the additional R code
+        for fitting is::
+
+            library(mgcv)
+            x = 1:length(y)
+            # note that knots must use same key naming scheme that the spline uses or
+            # else the knots seem to be ignored
+            fit2 = gam(y ~ s(x, bs="ps", k=length(y), m=c(0, 2)), family=gaussian(),
+                       knots=list(x=0:(length(y) + 1)), method="GCV.Cp", weights=wts)
+            # ref_lam, ref_metric, ref_edf, ref_wrss
+            print(c(fit2$sp / 16, fit2$gcv.ubre.dev, sum(fit2$edf), fit2$deviance))
+
+        Not sure why the need to divide mgcv's lambda by 16, but it's consistent with the
+        same divergence observed in SciPy (https://github.com/scipy/scipy/pull/22580);
+        within fit2$smooth, it does say S.scale is 16, but not sure how that's set or
+        whether that's the actual cause... The fit lambda value from WH matches that of
+        pybaselines, rather than needing the division by 16.
+
+        Given the above weirdness of mgcv's reported smoothing parameter, rather than
+        using `gam` to use GCV with P-Splines, just set it up so that P-Spline option
+        replicates Whittaker smoothing. Note that for 1D, it still seemed off by a factor
+        of 16 for P-Splines as well, but 2D fits were ... confusing, so just do the
+        Whittaker emulation.
+
+        The comparison tolerances have to be fairly large since pybaselines uses
+        a grid-search rather than the scalar minimization used by the R packages.
+
+        """
+        x = np.linspace(0, 10 * np.pi, 50)
+        y = np.sin(np.linspace(0, 10 * np.pi, 50)) + np.random.default_rng(0).normal(0, 0.3, len(x))
+
+        wts = np.ones_like(y)
+        if weight_enum == 0:
+            fill_value = 1
+            ref_lam = 0.249364010297557
+            ref_metric = 0.082886220851521
+            ref_edf = 29.138156309150428
+            ref_wrss = 0.721469055515233
+        elif weight_enum == 1:
+            fill_value = 0
+            ref_lam = 0.161447222423454
+            ref_metric = 0.080461742310573
+            ref_edf = 25.886100950162117
+            ref_wrss = 0.354803992207319
+        else:
+            fill_value = 0.5
+            ref_lam = 0.18222712865323
+            ref_metric = 0.06887879138412
+            ref_edf = 30.31931076759921
+            ref_wrss = 0.53357579603285
+        wts[9:20] = fill_value
+
+        kwargs = {'tol': np.inf, 'weights': wts}
+        if pspline:
+            method = 'pspline_asls'
+            kwargs.update({'num_knots': len(y), 'spline_degree': 1})
+        else:
+            method = 'asls'
+
+        fit, params = self.algorithm_base().optimize_pls(
+            y, method=method, opt_method='GCV', min_value=-2, max_value=1, step=0.01,
+            method_kwargs=kwargs, gcv_scale=1
+        )
+
+        best_idx = params['metric'].argmin()
+        assert_allclose(params['optimal_parameter'], ref_lam, rtol=1e-4, atol=0.005)
+        assert_allclose(params['metric'][best_idx], ref_metric, rtol=1e-4, atol=1e-3)
+        assert_allclose(params['edf'][best_idx], ref_edf, rtol=1e-2, atol=1e-1)
+        assert_allclose(params['wrss'][best_idx], ref_wrss, rtol=1e-2, atol=1e-3)
+
+        if weight_enum == 0:
+            file_name = 'WH_diff2_lam1'
+        else:
+            file_name = f'WH_wt{weight_enum - 1}'
+        expected_output = np.loadtxt(
+            Path(__file__).parent.joinpath(f'data/{file_name}.csv'), delimiter=','
+        )
+        assert_allclose(fit, expected_output, rtol=7e-3, atol=1e-6)

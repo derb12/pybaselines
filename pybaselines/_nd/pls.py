@@ -14,7 +14,7 @@ import numpy as np
 
 from .. import _weighting
 from ..utils import (
-    ParameterWarning, _masked_convolve, _mollifier_kernel, pad_edges, padded_convolve,
+    ParameterWarning, _masked_convolve, _mollifier_kernel, _wrss, pad_edges, padded_convolve,
     relative_difference
 )
 from .._validation import _check_scalar_variable
@@ -136,7 +136,7 @@ class _PLSNDMixin:
             'result': result_class(penalized_system, weight_array), 'success': success
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -238,7 +238,7 @@ class _PLSNDMixin:
             )
         else:
             normalize_weights = False
-        y_l1_norm = np.abs(y).sum()
+        y_l1_norm = np.abs(y if self.mask is None else y[np.logical_not(self.mask)]).sum()
         tol_history = np.empty(max_iter + 1)
         success = False
         for i in range(1, max_iter + 2):
@@ -261,7 +261,7 @@ class _PLSNDMixin:
             'result': result_class(penalized_system, weight_array), 'success': success
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -367,7 +367,7 @@ class _PLSNDMixin:
             'result': result_class(penalized_system, weight_array), 'success': success
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -476,7 +476,7 @@ class _PLSNDMixin:
             'result': result_class(penalized_system, weight_array), 'success': success
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -615,7 +615,7 @@ class _PLSNDMixin:
             'result': result_class(penalized_system, weight_array), 'success': success
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -756,9 +756,8 @@ class _PLSNDMixin:
 
         diff_y_1 = np.gradient(y_smooth)
         diff_y_2 = np.gradient(diff_y_1)
-        # x @ x is same as (x**2).sum() but faster
-        rms_diff_1 = np.sqrt((diff_y_1 @ diff_y_1) / self._size)
-        rms_diff_2 = np.sqrt((diff_y_2 @ diff_y_2) / self._size)
+        rms_diff_1 = np.sqrt(_wrss(diff_y_1) / self._size)
+        rms_diff_2 = np.sqrt(_wrss(diff_y_2) / self._size)
 
         diff_1_weights = np.exp(-((diff_y_1 / rms_diff_1)**2) / 2)
         diff_2_weights = np.exp(-((diff_y_2 / rms_diff_2)**2) / 2)
@@ -883,11 +882,18 @@ class _PLSNDMixin:
         success_outer = False
         # implementation note: weight_array must always be updated since otherwise when
         # reentering the inner loop, new_baseline and baseline would be the same; instead,
-        # use baseline_weights to track which weights produced the output baseline
+        # use baseline_weights to track which weights produced the output baseline; similar
+        # handling for spline coefficients so they match the final fit baseline
+        penalized_system.coef = None  # need to set since it's unset for Whittaker smoothing
         for i in range(max_iter_2 + 1):
             success_inner = False
             for j in range(max_iter + 1):
+                old_coef = penalized_system.coef
                 new_baseline = penalized_system.solve(y, weight_array)
+                new_coef = penalized_system.coef
+                if (i, j) != (0, 0):
+                    # skip first iteration to ensure coef is not None for early termination
+                    penalized_system.coef = old_coef
                 new_weights, exit_early = _weighting._brpls(
                     y - new_baseline, beta=beta, mask=self.mask
                 )
@@ -908,6 +914,7 @@ class _PLSNDMixin:
                 baseline_weights = weight_array
                 weight_array = new_weights
                 baseline = new_baseline
+                penalized_system.coef = new_coef
             j_max = max(j, j_max)
 
             weight_array = new_weights
@@ -925,7 +932,7 @@ class _PLSNDMixin:
             'success': success_inner and success_outer
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -1054,7 +1061,7 @@ class _PLSNDMixin:
             'result': result_class(penalized_system, weight_array), 'success': success
         }
         if return_dof:
-            params['dof'] = params['result'].relative_dof()
+            params['dof'] = params['result'].individual_edf()
 
         return baseline, params
 
@@ -1155,7 +1162,8 @@ class _PLSNDMixin:
         # TODO is this still necessary now that expectation-maximization is used? -> still
         # helps to prevent overflows when using gaussian
         y_domain = np.polynomial.polyutils.getdomain(y[weight_array > 0].ravel())
-        y = np.polynomial.polyutils.mapdomain(y, y_domain, np.array([-1., 1.]))
+        fit_domain = np.array([-1., 1.])
+        y = np.polynomial.polyutils.mapdomain(y, y_domain, fit_domain)
 
         if weights is not None:
             baseline = penalized_system.solve(y, weight_array)
@@ -1199,12 +1207,16 @@ class _PLSNDMixin:
             baseline = penalized_system.solve(y, weight_array)
             residual = y - baseline
 
+        # map the spline coefficients back to y's original domain so they're correct if used later
+        penalized_system.coef = np.polynomial.polyutils.mapdomain(
+            penalized_system.coef, fit_domain, y_domain
+        )
         params = {
             'weights': weight_array, 'tol_history': tol_history[:i + 1],
             'result': result_class(penalized_system, weight_array), 'success': success
         }
 
-        baseline = np.polynomial.polyutils.mapdomain(baseline, np.array([-1., 1.]), y_domain)
+        baseline = np.polynomial.polyutils.mapdomain(baseline, fit_domain, y_domain)
 
         return baseline, params
 
