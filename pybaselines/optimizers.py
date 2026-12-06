@@ -12,14 +12,13 @@ Created on March 3, 2021
 from collections import defaultdict
 import itertools
 from math import ceil
-import warnings
 
 import numpy as np
 
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._nd.optimizers import _OptimizersNDMixin
 from ._validation import _check_optional_array, _check_scalar
-from .utils import ParameterWarning, _get_edges, _sort_array, _wrss, gaussian
+from .utils import _get_edges, _sort_array, _wrss, gaussian
 
 
 class _Optimizers(_Algorithm, _OptimizersNDMixin):
@@ -810,9 +809,12 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
                 f'{optimizer_obj.method_param} must not be specified within method_kwargs'
             )
 
-        lam_range = _param_grid(min_value, max_value, step, polynomial_fit=False)
         selected_method = opt_method.lower().replace('-', '_').replace('_', '')
-        if selected_method in ('vcurve', 'ucurve', 'lcurve'):
+        l_curve_method = selected_method in ('vcurve', 'lcurve', 'ucurve')
+        lam_range = _param_grid(
+            min_value, max_value, step, polynomial_fit=False, min_size=3 if l_curve_method else 1
+        )
+        if l_curve_method:
             baseline, params = _optimize_lcurve(
                 y, selected_method, optimizer_obj, method_kws, lam_range, euclidean
             )
@@ -829,7 +831,7 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
 _optimizers_wrapper = _class_wrapper(_Optimizers)
 
 
-def _param_grid(min_value, max_value, step, polynomial_fit=False):
+def _param_grid(min_value, max_value, step, polynomial_fit=False, min_size=1):
     """
     Creates a range of parameters to use for grid optimization.
 
@@ -849,6 +851,8 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
         designates a `lam` value of 10**1).
     polynomial_fit : bool, optional
         Whether the parameters define polynomial degrees. Default is False.
+    min_size : int, optional
+        The minimum number of parameters defined by `min_value`, `max_value`, and `step`.
 
     Returns
     -------
@@ -861,15 +865,20 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
         Raised if using a polynomial method and `min_value`, `max_value`, or
         `step` is not an integer.
     ValueError
-        Raised if using a Whittaker-smoothing-based method and `min_value`,
+        Raised if using a non-polynomial method and `min_value`,
         `max_value`, or `step` is greater than 15. Also raised if `min_value`
         if greater than 'max_value`, or if `polynomial_fit` is True and
-        `min_value` less than 0.
+        `min_value` less than 0. Also raised if the calculated `values` has less
+        than `min_size` elements.
 
     Notes
     -----
     The complete range of values for the grid is generated using
     ``numpy.arange(min_value, max_value, step)``, so `max_value` is likely not included.
+
+    No warning is emitted if `values` is only a single item (as long as has more than
+    `min_size` items) so that users can use other minimization methods rather than relying
+    on the provided grid minimization.
 
     """
     if polynomial_fit:
@@ -893,9 +902,9 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
         raise ValueError('max_value must be >= min_value')
 
     if step == 0 or min_value == max_value:
-        do_optimization = False
+        single_value = True
     else:
-        do_optimization = True
+        single_value = False
         if polynomial_fit:
             values = np.arange(min_value, max_value, step)
         else:
@@ -903,16 +912,18 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False):
             values = 10.**np.arange(min_value, max_value, step, dtype=float)
         # double check that values has at least two items; otherwise skip the optimization
         if values.size < 2:
-            do_optimization = False
+            single_value = True
 
-    if not do_optimization:
-        warnings.warn(
-            ('min_value, max_value, and step were set such that only a single value '
-             'was fit'), ParameterWarning, stacklevel=2
-        )
+    if single_value:
         values = np.array([min_value])
         if not polynomial_fit:
             values = 10.**values
+
+    if values.size < min_size:
+        raise ValueError((
+            f'the selected optimization method requires at least {min_size} values to test, but '
+            f'the input parameters only generated {values.size} values'
+        ))
 
     return values
 
@@ -1032,40 +1043,37 @@ def _optimize_lcurve(y, opt_method, optimizer_obj, method_kws, lam_range, euclid
     # add fidelity and penalty to params before further processing
     params = {'fidelity': fidelity, 'penalty': penalty}
     if opt_method == 'ucurve':
-        if lam_range.size > 1:
-            penalty = (penalty - penalty.min()) / (penalty.max() - penalty.min())
-            fidelity = (fidelity - fidelity.min()) / (fidelity.max() - fidelity.min())
+        penalty = (penalty - penalty.min()) / max(np.ptp(penalty), np.finfo(float).eps)
+        fidelity = (fidelity - fidelity.min()) / max(np.ptp(fidelity), np.finfo(float).eps)
         if euclidean:
             metric = np.sqrt(fidelity**2 + penalty**2)
         else:  # graph distance from the origin, ie. only travelling along x and y axes
             metric = fidelity + penalty
     else:
-        if lam_range.size > 1:
-            # use gradient instead of finite difference for V-curve so metric and tested
-            # values are the same size, and also matches 2D implementation
-            step = np.log10(lam_range[1] / lam_range[0])
-            #TODO might want to set edge_order to 2 for less noise on edges? or give option to ignore edges?
-            penalty_diff = np.gradient(np.log10(penalty), step)
-            fidelity_diff = np.gradient(np.log10(fidelity), step)
-            if opt_method == 'vcurve':
-                metric = np.sqrt(penalty_diff**2 + fidelity_diff**2)
-            else:
-                penalty_diff2 = np.gradient(penalty_diff, step)
-                fidelity_diff2 = np.gradient(fidelity_diff, step)
-                # metric is the negative curvature of the line with x,y = fidelity,penalty; negative
-                # so that all metrics are minimized; the equation is slightly different (ignoring
-                # the negative) than sometimes shown since it's often defined with
-                # x,y = sqrt(fidelity),sqrt(penalty), but that just introduces a factor of 2
-                # within the curvature equation and still gives the same maximum index;
-                # NOTE less noisy to use gradients rather than interpolating cubic splines for
-                # large steps, but can have spurious values for small steps; using splines is a
-                # bit more opinionated though, so leave it to users
-                metric = -(
-                    (fidelity_diff * penalty_diff2 - penalty_diff * fidelity_diff2)
-                    / (penalty_diff**2 + fidelity_diff**2)**(3 / 2)
-                )
+        # use gradient instead of finite difference for V-curve so metric and tested
+        # values are the same size, and also matches 2D implementation
+        step = np.log10(lam_range[1] / lam_range[0])
+        # using edge_order=2 typically produces larger values on the edges -> reduces chance edges
+        # are accidentally selected as minima
+        penalty_diff = np.gradient(np.log10(penalty), step, edge_order=2)
+        fidelity_diff = np.gradient(np.log10(fidelity), step, edge_order=2)
+        if opt_method == 'vcurve':
+            metric = np.sqrt(penalty_diff**2 + fidelity_diff**2)
         else:
-            metric = np.zeros(1)
+            penalty_diff2 = np.gradient(penalty_diff, step, edge_order=2)
+            fidelity_diff2 = np.gradient(fidelity_diff, step, edge_order=2)
+            # metric is the negative curvature of the line with x,y = fidelity,penalty; negative
+            # so that all metrics are minimized; the equation is slightly different (ignoring
+            # the negative) than sometimes shown since it's often defined with
+            # x,y = sqrt(fidelity),sqrt(penalty), but that just introduces a factor of 2
+            # within the curvature equation and still gives the same maximum index;
+            # NOTE less noisy to use gradients rather than interpolating cubic splines for
+            # large steps, but can have spurious values for small steps; using splines is a
+            # bit more opinionated though, so leave it to users
+            metric = -(
+                (fidelity_diff * penalty_diff2 - penalty_diff * fidelity_diff2)
+                / np.maximum((penalty_diff**2 + fidelity_diff**2)**(3 / 2), np.finfo(float).eps)
+            )
 
     best_lam = lam_range[np.argmin(metric)]
     baseline, best_params = optimizer_obj.method_call(

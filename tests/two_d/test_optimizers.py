@@ -542,7 +542,7 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
     # will need to change checked_keys if default method is changed
     checked_method_keys = ('weights', 'tol_history', 'result', 'success')
     # by default only run a few optimization steps
-    required_kwargs = {'min_value': 2, 'max_value': 3}
+    required_kwargs = {'min_value': 2, 'max_value': 3.1}
 
     @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-curve', 'GCV'))
     def test_output(self, opt_method):
@@ -625,23 +625,45 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
                 err_msg=f'failed with key={key}'
             )
 
-    @pytest.mark.parametrize('opt_method', ('V-curve', 'U-curve', 'GCV'))
-    def test_single_value(self, opt_method):
-        """Ensures all optimization methods work if only a single value is fit."""
+    @pytest.mark.parametrize('opt_method', ('V-Curve', 'L-Curve', 'U-Curve', 'GCV'))
+    @pytest.mark.parametrize('dimension', ('rows', 'cols', 'both'))
+    def test_single_value(self, opt_method, dimension):
+        """Ensures the behavior for all optimization methods if only a single value is fit.
+
+        GCV should work without issue, while all L-curve-based methods should raise.
+
+        """
         min_val = 2.
-        with pytest.warns(utils.ParameterWarning, match='min_value, max_value, and step'):
-            fit, params = self.class_func(
-                self.y, method='asls', opt_method=opt_method, min_value=min_val, step=0
-            )
-        if opt_method in ('GCV',):
-            additional_keys = ['edf', 'wrss']
+        max_val = 5.
+        step = [1., 1.]
+        expected_shape = [3, 3]  # np.arange(2, 5, 1).size == 3
+        if dimension in ('rows', 'both'):
+            step[0] = 0
+            expected_shape[0] = 1
+        if dimension in ('cols', 'both'):
+            step[1] = 0
+            expected_shape[1] = 1
+
+        if opt_method != 'GCV':
+            with pytest.raises(
+                    ValueError, match='the selected optimization method requires at least 3 values'
+                ):
+                self.class_func(
+                    self.y, method='asls', opt_method=opt_method, min_value=min_val,
+                    max_value=max_val, step=step
+                )
+            return
         else:
-            additional_keys = ['penalty_rows', 'penalty_columns', 'fidelity']
-        for key in ['metric'] + additional_keys:
+            fit, params = self.class_func(
+                self.y, method='asls', opt_method=opt_method, min_value=min_val,
+                max_value=max_val, step=step
+            )
+
+        for key in ('metric', 'edf', 'wrss'):
             assert key in params
             value = params[key]
             assert isinstance(value, np.ndarray)
-            assert value.shape == (1, 1)
+            assert value.shape == tuple(expected_shape)
         assert isinstance(params['optimal_parameter'], tuple)
         for index in range(2):
             assert isinstance(params['optimal_parameter'][index], float)

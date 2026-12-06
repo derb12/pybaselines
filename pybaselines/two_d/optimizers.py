@@ -467,10 +467,17 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
         min_rows, min_cols = _check_scalar(min_value, desired_length=2, fill_scalar=True)[0]
         max_rows, max_cols = _check_scalar(max_value, desired_length=2, fill_scalar=True)[0]
         step_rows, step_cols = _check_scalar(step, desired_length=2, fill_scalar=True)[0]
-        lam_range_r = _param_grid(min_rows, max_rows, step_rows, polynomial_fit=False)
-        lam_range_c = _param_grid(min_cols, max_cols, step_cols, polynomial_fit=False)
         selected_method = opt_method.lower().replace('-', '_').replace('_', '')
-        if selected_method in ('vcurve', 'lcurve', 'ucurve'):
+        l_curve_method = selected_method in ('vcurve', 'lcurve', 'ucurve')
+        lam_range_r = _param_grid(
+            min_rows, max_rows, step_rows, polynomial_fit=False,
+            min_size=3 if l_curve_method else 1
+        )
+        lam_range_c = _param_grid(
+            min_cols, max_cols, step_cols, polynomial_fit=False,
+            min_size=3 if l_curve_method else 1
+        )
+        if l_curve_method:
             baseline, params = _optimize_lcurve2d(
                 y, selected_method, optimizer_obj, method_kws, lam_range_r, lam_range_c, euclidean
             )
@@ -627,35 +634,29 @@ def _optimize_lcurve2d(y, opt_method, optimizer_obj, method_kws, lam_range_r, la
 
     # add fidelity and penalty to params before further processing
     params = {'fidelity': fidelity, 'penalty_rows': penalty_rows, 'penalty_columns': penalty_cols}
-    # TODO: for both metrics, need to check size along each axis and skip calcs accordingly
-    #TODO should probably just raise if there's not enough points
     if opt_method == 'ucurve':
-        if fidelity.size > 1:
-            penalty_rows = (penalty_rows - penalty_rows.min()) / np.ptp(penalty_rows)
-            penalty_cols = (penalty_cols - penalty_cols.min()) / np.ptp(penalty_cols)
-            fidelity = (fidelity - fidelity.min()) / np.ptp(fidelity)
+        eps = np.finfo(float).eps
+        penalty_rows = (penalty_rows - penalty_rows.min()) / max(np.ptp(penalty_rows), eps)
+        penalty_cols = (penalty_cols - penalty_cols.min()) / max(np.ptp(penalty_cols), eps)
+        fidelity = (fidelity - fidelity.min()) / max(np.ptp(fidelity), eps)
         if euclidean:
             metric = np.sqrt(fidelity**2 + penalty_rows**2 + penalty_cols**2)
         else:  # graph distance from the origin, ie. only travelling along x, y, and z axes
             metric = fidelity + penalty_rows + penalty_cols
     else:
-        if fidelity.size > 1:
-            step_r = np.log10(lam_range_r[1] / lam_range_r[0])
-            step_c = np.log10(lam_range_c[1] / lam_range_c[0])
-            #TODO might want to set edge_order to 2 in gradients for less noise on edges? or give option to ignore edges?
-            if opt_method == 'vcurve':
-                penalty_rows_grad = _gradient_magnitude(np.log10(penalty_rows), step_r, step_c)
-                penalty_cols_grad = _gradient_magnitude(np.log10(penalty_cols), step_r, step_c)
-                fidelity_grad = _gradient_magnitude(np.log10(fidelity), step_r, step_c)
+        step_r = np.log10(lam_range_r[1] / lam_range_r[0])
+        step_c = np.log10(lam_range_c[1] / lam_range_c[0])
+        if opt_method == 'vcurve':
+            penalty_rows_grad = _gradient_magnitude(np.log10(penalty_rows), step_r, step_c)
+            penalty_cols_grad = _gradient_magnitude(np.log10(penalty_cols), step_r, step_c)
+            fidelity_grad = _gradient_magnitude(np.log10(fidelity), step_r, step_c)
 
-                metric = np.sqrt(penalty_rows_grad**2 + penalty_cols_grad**2 + fidelity_grad**2)
-            else:
-                metric = -_gaussian_curvature(
-                    np.log10(penalty_rows), np.log10(penalty_cols), np.log10(fidelity), step_r,
-                    step_c
-                )
+            metric = np.sqrt(penalty_rows_grad**2 + penalty_cols_grad**2 + fidelity_grad**2)
         else:
-            metric = np.zeros((1, 1))
+            metric = -_gaussian_curvature(
+                np.log10(penalty_rows), np.log10(penalty_cols), np.log10(fidelity), step_r,
+                step_c
+            )
 
     best_idx = np.unravel_index(np.argmin(metric), metric.shape)
     best_lam = (lam_range_r[best_idx[0]], lam_range_c[best_idx[1]])
@@ -686,8 +687,9 @@ def _gradient_magnitude(array, row_step=1., col_step=1.):
         The magnitude of the gradient of the input array.
 
     """
-    #TODO might want to set edge_order to 2 for less noise on edges?
-    row_gradient, col_gradient = np.gradient(array, row_step, col_step)
+    # using edge_order=2 typically produces larger values on the edges -> reduces chance edges
+    # are accidentally selected as minima
+    row_gradient, col_gradient = np.gradient(array, row_step, col_step, edge_order=2)
     return np.sqrt(row_gradient**2 + col_gradient**2)
 
 
@@ -724,6 +726,10 @@ def _gaussian_curvature(X, Y, Z, row_step, col_step):
     Unlike for 2D, the sign of the Gaussian curvature does not change if the X, Y, Z axes are
     swapped among themselves.
 
+    Skips validation for `X`, `Y`, and `Z` since this is only used internally, but for future
+    reference, they need to all be the same shape (`N`, `M`) with both `N` and `M` greater or
+    equal to 3.
+
     References
     ----------
     .. [1] Belge, M., et al. Efficient determination of multiple regularization parameters
@@ -734,17 +740,16 @@ def _gaussian_curvature(X, Y, Z, row_step, col_step):
         https://mathworld.wolfram.com/FundamentalForms.html
 
     """
-    #TODO might want to set edge_order to 2 for less noise on edges for all gradients?
-    dX_r, dX_c = np.gradient(X, row_step, col_step)
-    dY_r, dY_c = np.gradient(Y, row_step, col_step)
-    dZ_r, dZ_c = np.gradient(Z, row_step, col_step)
+    dX_r, dX_c = np.gradient(X, row_step, col_step, edge_order=2)
+    dY_r, dY_c = np.gradient(Y, row_step, col_step, edge_order=2)
+    dZ_r, dZ_c = np.gradient(Z, row_step, col_step, edge_order=2)
 
-    d2X_rr, d2X_rc = np.gradient(dX_r, row_step, col_step)
-    d2X_cc = np.gradient(dX_c, col_step, axis=1)
-    d2Y_rr, d2Y_rc = np.gradient(dY_r, row_step, col_step)
-    d2Y_cc = np.gradient(dY_c, col_step, axis=1)
-    d2Z_rr, d2Z_rc = np.gradient(dZ_r, row_step, col_step)
-    d2Z_cc = np.gradient(dZ_c, col_step, axis=1)
+    d2X_rr, d2X_rc = np.gradient(dX_r, row_step, col_step, edge_order=2)
+    d2X_cc = np.gradient(dX_c, col_step, axis=1, edge_order=2)
+    d2Y_rr, d2Y_rc = np.gradient(dY_r, row_step, col_step, edge_order=2)
+    d2Y_cc = np.gradient(dY_c, col_step, axis=1, edge_order=2)
+    d2Z_rr, d2Z_rc = np.gradient(dZ_r, row_step, col_step, edge_order=2)
+    d2Z_cc = np.gradient(dZ_c, col_step, axis=1, edge_order=2)
 
     # stacking along a new axis makes following the math from [2] and [3] much simpler
     d_r = np.stack((dX_r, dY_r, dZ_r), axis=-1)
