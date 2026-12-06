@@ -236,6 +236,8 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
         baseline = np.zeros(self._shape)
         fit_data = data
         params = {}
+        # have to undo x, z, and mask sorting so 1D fits all get correct sorting; have to handle
+        # internally so individual parameters all get sorted correctly
         has_mask = self.mask is not None
         if has_mask:
             unsorted_mask = _sort_array2d(self.mask, self._inverted_order)
