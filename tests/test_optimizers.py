@@ -230,10 +230,7 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Tests all methods that should work with optimize_extended_range."""
         # reduce number of calculations since this is just checking that calling works
         kwargs = {'min_value': 1, 'max_value': 3}
-        # use height_scale=0.1 to avoid exponential overflow warning for arpls and aspls
-        output, params = self.class_func(
-            self.y, method=method, height_scale=0.1, **kwargs, **self.kwargs
-        )
+        output, params = self.class_func(self.y, method=method, **kwargs, **self.kwargs)
         for key in ('weights', 'alpha', 'signal', 'mask', 'opening'):
             if key in params['method_params']:
                 assert self.y.shape == params['method_params'][key].shape
@@ -424,7 +421,6 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Ensures default step is determined by the type of baseline method."""
         min_value = 1
         max_value = 5
-        expected_tested_values = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]
         expected_step = 0.5 if method == 'asls' else 1
         expected_tested_values = np.arange(min_value, max_value, expected_step)
 
