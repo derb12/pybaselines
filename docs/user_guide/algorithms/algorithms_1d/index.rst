@@ -19,5 +19,5 @@ work for a particular dataset.
    spline
    smooth
    classification
-   optimizers
    misc
+   optimizers

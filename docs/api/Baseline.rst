@@ -116,6 +116,16 @@ Baseline/Peak Classification Algorithms
    Baseline.rubberband
    Baseline.corner_cutting
 
+Miscellaneous Algorithms
+------------------------
+
+.. autosummary::
+   :toctree: ../generated/api/
+   :nosignatures:
+
+   Baseline.interp_pts
+   Baseline.beads
+
 Optimizing Algorithms
 ---------------------
 
@@ -128,13 +138,3 @@ Optimizing Algorithms
    Baseline.adaptive_minmax
    Baseline.custom_bc
    Baseline.optimize_pls
-
-Miscellaneous Algorithms
-------------------------
-
-.. autosummary::
-   :toctree: ../generated/api/
-   :nosignatures:
-
-   Baseline.interp_pts
-   Baseline.beads

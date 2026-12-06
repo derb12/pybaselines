@@ -45,8 +45,8 @@ Modules
    pybaselines.spline
    pybaselines.smooth
    pybaselines.classification
-   pybaselines.optimizers
    pybaselines.misc
+   pybaselines.optimizers
 
 2D Baseline Correction
 ----------------------
