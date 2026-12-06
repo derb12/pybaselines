@@ -9,6 +9,7 @@ Created on March 20, 2021
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
+from scipy.sparse import SparseEfficiencyWarning
 
 from pybaselines.two_d import whittaker
 
@@ -185,6 +186,19 @@ class TestDrPLS(WhittakerTester):
     def test_diff_orders(self, diff_order):
         """Ensure that other difference orders work."""
         self.class_func(self.y, diff_order=diff_order)
+
+    # remove once min scipy version is >= v1.12; likely pybaselines v1.4
+    @ensure_deprecation(1, 4)
+    @pytest.mark.filterwarnings('ignore', category=SparseEfficiencyWarning)
+    @pytest.mark.parametrize('use_nan', (True, False))
+    def test_masking(self, use_nan):
+        """Shim to ignore SparseEfficiencyWarning during the ``W @ P`` calc with a mask.
+
+        The warning is only emitted when using sparse matrices, so can remove this once the
+        lowest supported SciPy version is v1.12.
+
+        """
+        super().test_masking(use_nan)
 
 
 class TestIArPLS(EigenvalueMixin, WhittakerTester):

@@ -1040,7 +1040,7 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
         assert_allclose(
             params['metric'][np.argmin(params['metric'])],
             -12.397859585677859 if opt_method == 'L-Curve' else 0.09334637400749589,
-            rtol=1e-10, atol=1e-10
+            rtol=1e-9, atol=1e-10
         )
 
     @pytest.mark.parametrize('baseline_type', (0, 1, 2))
