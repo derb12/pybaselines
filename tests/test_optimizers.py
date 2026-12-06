@@ -412,20 +412,17 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         # both methods should have the same number of tested values
         assert len(params_3['rmse']) == len(expected_tested_values)
 
-    @ensure_deprecation(1, 5)  # reenable this test in v1.5 when the default behavior changes
-    @pytest.mark.xfail(
-        run=False, reason="won't come into effect until later, don't feel like deleting it..."
-    )
+    @ensure_deprecation(1, 5)  # change expected_step in v1.5 when the default behavior changes
     @pytest.mark.parametrize('method', ('asls', 'modpoly'))
     def test_default_step(self, method):
         """Ensures default step is determined by the type of baseline method."""
         min_value = 1
         max_value = 5
-        expected_step = 0.5 if method == 'asls' else 1
+        expected_step = 1  # NOTE in v1.5, change to: 0.5 if method == 'asls' else 1
         expected_tested_values = np.arange(min_value, max_value, expected_step)
 
         _, params = self.class_func(
-            self.y, method=method, min_value=min_value, max_value=max_value, step=None
+            self.y, method=method, min_value=min_value, max_value=max_value
         )
         assert len(params['rmse']) == len(expected_tested_values)
 
