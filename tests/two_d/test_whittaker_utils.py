@@ -204,8 +204,8 @@ def test_diff_penalty_matrix_2d_mask(data_size, diff_order):
     D_rows = kron(difference_matrix(rows, diff_r, 'csc'), identity(cols))
     D_cols = kron(identity(rows), difference_matrix(cols, diff_c, 'csc'))
     expected_mat = (
-        D_rows.T @ diags(~nan_mask_r.ravel()) @ D_rows
-        + D_cols.T @ diags(~nan_mask_c.ravel()) @ D_cols
+        D_rows.T @ diags(~nan_mask_r.ravel(), dtype=int) @ D_rows
+        + D_cols.T @ diags(~nan_mask_c.ravel(), dtype=int) @ D_cols
     )
     expected_matvec = D_rows.T @ diff_y_r.ravel() + D_cols.T @ diff_y_c.ravel()
 

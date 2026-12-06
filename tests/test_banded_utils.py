@@ -153,7 +153,7 @@ def test_diff_penalty_matrix_mask(data_size, diff_order):
 
     diff_matrix = _banded_utils.difference_matrix(data_size, diff_order)
     expected_matvec = diff_matrix.T @ diff_y
-    expected_mat = diff_matrix.T @ diags(~nan_mask) @ diff_matrix
+    expected_mat = diff_matrix.T @ diags(~nan_mask, dtype=int) @ diff_matrix
 
     output = _banded_utils.diff_penalty_matrix(data_size, diff_order, mask=mask)
     matvec = output @ y
