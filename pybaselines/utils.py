@@ -1520,3 +1520,100 @@ def _wrss(residual, weights=None):
             resid_sum_sq = np.einsum('ij,ij,ij->', weights, residual, residual)
 
     return resid_sum_sq
+
+
+def _create_documentation_plots_1d():
+    """
+    Creates the comparison plots used in the documentation for 1D algorithms.
+
+    Returns
+    -------
+    x : numpy.ndarray
+        The x-values for the dataset.
+    data : tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
+        The five different sets of data for fitting.
+    axes : numpy.ndarray, shape (6,)
+        The six axes within the created figure, with the last axis dedicated to the legend.
+
+    Raises
+    ------
+    ImportError
+        Raised if matplotlib is not installed.
+
+    Notes
+    -----
+    Only used for building documentation.
+
+    """
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as err:
+        raise ImportError('This internal function requires matplotlib to be installed') from err
+
+    x = np.linspace(1, 1000, 500)
+    signal = (
+        gaussian(x, 6, 180, 5)
+        + gaussian(x, 8, 350, 10)
+        + gaussian(x, 6, 550, 5)
+        + gaussian(x, 9, 800, 10)
+    )
+    signal_2 = (
+        gaussian(x, 9, 100, 12)
+        + gaussian(x, 15, 400, 8)
+        + gaussian(x, 13, 700, 12)
+        + gaussian(x, 9, 880, 8)
+    )
+    signal_3 = (
+        gaussian(x, 8, 150, 10)
+        + gaussian(x, 20, 120, 12)
+        + gaussian(x, 16, 300, 20)
+        + gaussian(x, 12, 550, 5)
+        + gaussian(x, 20, 750, 12)
+        + gaussian(x, 18, 800, 18)
+        + gaussian(x, 15, 830, 12)
+    )
+    noise = np.random.default_rng(1).normal(0, 0.2, x.size)
+    linear_baseline = 3 + 0.01 * x
+    exponential_baseline = 5 + 15 * np.exp(-x / 400)
+    gaussian_baseline = 5 + gaussian(x, 20, 500, 500)
+
+    baseline_1 = linear_baseline
+    baseline_2 = gaussian_baseline
+    baseline_3 = exponential_baseline
+    baseline_4 = 10 - 0.005 * x + gaussian(x, 5, 850, 200)
+    baseline_5 = linear_baseline + 20
+
+    y1 = signal * 2 + baseline_1 + 5 * noise
+    y2 = signal + signal_2 + signal_3 + baseline_2 + noise
+    y3 = signal + signal_2 + baseline_3 + noise
+    y4 = signal + signal_2 + baseline_4 + noise * 0.5
+    y5 = signal * 2 - signal_2 + baseline_5 + noise
+
+    baselines = (baseline_1, baseline_2, baseline_3, baseline_4, baseline_5)
+    data = (y1, y2, y3, y4, y5)
+
+    _, axes = plt.subplots(
+        3, 2, tight_layout={'pad': 0.1, 'w_pad': 0, 'h_pad': 0},
+        gridspec_kw={'wspace': 0, 'hspace': 0}
+    )
+    axes = axes.ravel()
+
+    for i, axis in enumerate(axes):
+        axis.set_xticks([])
+        axis.set_yticks([])
+        axis.tick_params(
+            which='both', labelbottom=False, labelleft=False,
+            labeltop=False, labelright=False
+        )
+        if i < 5:
+            data_handle = axis.plot(data[i])
+            baseline_handle = axis.plot(baselines[i], lw=2.5)
+
+    fit_handle = axes[-1].plot((), (), 'g--')  # placeholder for later fits
+    axes[-1].legend(
+        (data_handle[0], baseline_handle[0], fit_handle[0]),
+        ('data', 'real baseline', 'estimated baseline'),
+        loc='center', frameon=False
+    )
+
+    return x, data, axes

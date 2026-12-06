@@ -108,108 +108,10 @@ The calculated baseline, :math:`v`, upon convergence of calculating the pure sig
    :include-source: False
    :show-source-link: True
 
-    import numpy as np
     import matplotlib.pyplot as plt
-    from pybaselines.utils import gaussian
-    from pybaselines import Baseline
+    import numpy as np
+    from pybaselines import Baseline, utils
 
-
-    def create_data():
-        x = np.linspace(1, 1000, 500)
-        signal = (
-            gaussian(x, 6, 180, 5)
-            + gaussian(x, 8, 350, 10)
-            + gaussian(x, 6, 550, 5)
-            + gaussian(x, 9, 800, 10)
-        )
-        signal_2 = (
-            gaussian(x, 9, 100, 12)
-            + gaussian(x, 15, 400, 8)
-            + gaussian(x, 13, 700, 12)
-            + gaussian(x, 9, 880, 8)
-        )
-        signal_3 = (
-            gaussian(x, 8, 150, 10)
-            + gaussian(x, 20, 120, 12)
-            + gaussian(x, 16, 300, 20)
-            + gaussian(x, 12, 550, 5)
-            + gaussian(x, 20, 750, 12)
-            + gaussian(x, 18, 800, 18)
-            + gaussian(x, 15, 830, 12)
-        )
-        noise = np.random.default_rng(1).normal(0, 0.2, x.size)
-        linear_baseline = 3 + 0.01 * x
-        exponential_baseline = 5 + 15 * np.exp(-x / 400)
-        gaussian_baseline = 5 + gaussian(x, 20, 500, 500)
-
-        baseline_1 = linear_baseline
-        baseline_2 = gaussian_baseline
-        baseline_3 = exponential_baseline
-        baseline_4 = 10 - 0.005 * x + gaussian(x, 5, 850, 200)
-        baseline_5 = linear_baseline + 20
-
-        y1 = signal * 2 + baseline_1 + 5 * noise
-        y2 = signal + signal_2 + signal_3 + baseline_2 + noise
-        y3 = signal + signal_2 + baseline_3 + noise
-        y4 = signal + + signal_2 + baseline_4 + noise * 0.5
-        y5 = signal * 2 - signal_2 + baseline_5 + noise
-
-        baselines = (baseline_1, baseline_2, baseline_3, baseline_4, baseline_5)
-        data = (y1, y2, y3, y4, y5)
-
-        return x, data, baselines
-
-
-    def create_plots(data=None, baselines=None):
-        fig, axes = plt.subplots(
-            3, 2, tight_layout={'pad': 0.1, 'w_pad': 0, 'h_pad': 0},
-            gridspec_kw={'wspace': 0, 'hspace': 0}
-        )
-        axes = axes.ravel()
-
-        legend_handles = []
-        if data is None:
-            plot_data = False
-            legend_handles.append(None)
-        else:
-            plot_data = True
-        if baselines is None:
-            plot_baselines = False
-            legend_handles.append(None)
-        else:
-            plot_baselines = True
-
-        for i, axis in enumerate(axes):
-            axis.set_xticks([])
-            axis.set_yticks([])
-            axis.tick_params(
-                which='both', labelbottom=False, labelleft=False,
-                labeltop=False, labelright=False
-            )
-            if i < 5:
-                if plot_data:
-                    data_handle = axis.plot(data[i])
-                if plot_baselines:
-                    baseline_handle = axis.plot(baselines[i], lw=2.5)
-        fit_handle = axes[-1].plot((), (), 'g--')
-        if plot_data:
-            legend_handles.append(data_handle[0])
-        if plot_baselines:
-            legend_handles.append(baseline_handle[0])
-        legend_handles.append(fit_handle[0])
-
-        if None not in legend_handles:
-            axes[-1].legend(
-                (data_handle[0], baseline_handle[0], fit_handle[0]),
-                ('data', 'real baseline', 'estimated baseline'),
-                loc='center', frameon=False
-            )
-
-        return fig, axes, legend_handles
-
-
-    x, data, baselines = create_data()
-    baseline_fitter = Baseline(x, check_finite=False)
 
     fit_params = [
         (500, 6, 0.01),
@@ -218,7 +120,8 @@ The calculated baseline, :math:`v`, upon convergence of calculating the pure sig
         (0.2, 6, 0.04),
         (100, 1, 0.01)
     ]
-    figure, axes, handles = create_plots(data, baselines)
+    x, data, axes = utils._create_documentation_plots_1d()
+    baseline_fitter = Baseline(x)
     for i, (ax, y) in enumerate(zip(axes, data)):
         alpha, asymmetry, freq_cutoff = fit_params[i]
         baseline, params = baseline_fitter.beads(
@@ -235,8 +138,8 @@ of the beads method by accessing the 'signal' key in the output parameters.
    :include-source: False
    :show-source-link: True
 
-    # to see contents of create_data function, look at the second-to-top-most algorithm's code
-    figure, axes, handles = create_plots(data, baselines)
+    x, data, axes = utils._create_documentation_plots_1d()
+    baseline_fitter = Baseline(x)
     for i, (ax, y) in enumerate(zip(axes, data)):
         alpha, asymmetry, freq_cutoff = fit_params[i]
         baseline, params = baseline_fitter.beads(
@@ -291,13 +194,11 @@ allow one value to determine all three regularization terms.
    :include-source: False
    :show-source-link: True
 
-    from pybaselines.utils import make_data
-
-    x, y_no_noise, known_baseline = make_data(
+    x, y_no_noise, known_baseline = utils.make_data(
         return_baseline=True, noise_std=0.001, bkg_type='sine'
     )
     true_y = y_no_noise - known_baseline
-    x, y = make_data(noise_std=0.1, bkg_type='sine')
+    x, y = utils.make_data(noise_std=0.1, bkg_type='sine')
     # subtract the minimum so it plots nicer with the pure signal
     y -= y.min()
 
