@@ -95,14 +95,17 @@ jobs:
 
     # NOTE: don't use -W error for the minimum dependaency tests since old dependency
     # versions may have internal warnings that cannot be addressed, so just ignore
+    # Also don't use pytest-xdist for the minimum dependency jobs since it potentially
+    # caused issues (see PR #108); can try re-adding pytest-xdist once minimum supported
+    # python version is 1.12
     - name: Test with minimum required dependencies
-      run: pytest -n 4
+      run: pytest
 
     - name: Install minimum optional dependencies
       run: python -m pip install "numba==0.57.*"
 
     - name: Test with minimum optional dependencies
-      run: pytest -n 4
+      run: pytest
 
 
   lint-and-doctest:
