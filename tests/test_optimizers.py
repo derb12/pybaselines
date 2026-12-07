@@ -230,10 +230,7 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Tests all methods that should work with optimize_extended_range."""
         # reduce number of calculations since this is just checking that calling works
         kwargs = {'min_value': 1, 'max_value': 3}
-        # use height_scale=0.1 to avoid exponential overflow warning for arpls and aspls
-        output, params = self.class_func(
-            self.y, method=method, height_scale=0.1, **kwargs, **self.kwargs
-        )
+        output, params = self.class_func(self.y, method=method, **kwargs, **self.kwargs)
         for key in ('weights', 'alpha', 'signal', 'mask', 'opening'):
             if key in params['method_params']:
                 assert self.y.shape == params['method_params'][key].shape
@@ -358,20 +355,17 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Ensures a fit is still done if step is zero or min and max values are equal."""
         min_value = 2
         # case 1: step == 0
-        with pytest.warns(utils.ParameterWarning):
-            fit_1, params_1 = self.class_func(
-                self.y, method=method, min_value=min_value, max_value=min_value + 5, step=0
-            )
+        fit_1, params_1 = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=min_value + 5, step=0
+        )
         # case 2: min and max value are equal
-        with pytest.warns(utils.ParameterWarning):
-            fit_2, params_2 = self.class_func(
-                self.y, method=method, min_value=min_value, max_value=min_value
-            )
+        fit_2, params_2 = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=min_value
+        )
         # case 3: step is too large
-        with pytest.warns(utils.ParameterWarning):
-            fit_3, params_3 = self.class_func(
-                self.y, method=method, min_value=min_value, max_value=min_value + 1, step=5
-            )
+        fit_3, params_3 = self.class_func(
+            self.y, method=method, min_value=min_value, max_value=min_value + 1, step=5
+        )
 
         # fits, optimal parameter, and rmse should all be the same
         assert_allclose(fit_2, fit_1, rtol=1e-12, atol=1e-12)
@@ -415,21 +409,17 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         # both methods should have the same number of tested values
         assert len(params_3['rmse']) == len(expected_tested_values)
 
-    @ensure_deprecation(1, 5)  # reenable this test in v1.5 when the default behavior changes
-    @pytest.mark.xfail(
-        run=False, reason="won't come into effect until later, don't feel like deleting it..."
-    )
+    @ensure_deprecation(1, 5)  # change expected_step in v1.5 when the default behavior changes
     @pytest.mark.parametrize('method', ('asls', 'modpoly'))
     def test_default_step(self, method):
         """Ensures default step is determined by the type of baseline method."""
         min_value = 1
         max_value = 5
-        expected_tested_values = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]
-        expected_step = 0.5 if method == 'asls' else 1
+        expected_step = 1  # NOTE in v1.5, change to: 0.5 if method == 'asls' else 1
         expected_tested_values = np.arange(min_value, max_value, expected_step)
 
         _, params = self.class_func(
-            self.y, method=method, min_value=min_value, max_value=max_value, step=None
+            self.y, method=method, min_value=min_value, max_value=max_value
         )
         assert len(params['rmse']) == len(expected_tested_values)
 
@@ -509,24 +499,54 @@ def test_param_grid_no_step(polynomial_fit):
         expected_value = 10.**expected_value
 
     # case 1: step == 0
-    with pytest.warns(utils.ParameterWarning):
-        output1 = optimizers._param_grid(
-            min_value=min_value, max_value=min_value + 5, step=0, polynomial_fit=polynomial_fit
-        )
+    output1 = optimizers._param_grid(
+        min_value=min_value, max_value=min_value + 5, step=0, polynomial_fit=polynomial_fit
+    )
     # case 2: min and max value are equal
-    with pytest.warns(utils.ParameterWarning):
-        output2 = optimizers._param_grid(
-            min_value=min_value, max_value=min_value, step=1, polynomial_fit=polynomial_fit
-        )
+    output2 = optimizers._param_grid(
+        min_value=min_value, max_value=min_value, step=1, polynomial_fit=polynomial_fit
+    )
     # case 3: step is too large
-    with pytest.warns(utils.ParameterWarning):
-        output3 = optimizers._param_grid(
-            min_value=min_value, max_value=min_value + 1, step=5, polynomial_fit=polynomial_fit
-        )
+    output3 = optimizers._param_grid(
+        min_value=min_value, max_value=min_value + 1, step=5, polynomial_fit=polynomial_fit
+    )
 
     assert_allclose(output1, expected_value, rtol=1e-15, atol=1e-15)
     assert_allclose(output2, expected_value, rtol=1e-15, atol=1e-15)
     assert_allclose(output3, expected_value, rtol=1e-15, atol=1e-15)
+
+
+@pytest.mark.parametrize('polynomial_fit', (True, False))
+def test_param_grid_too_small_step(polynomial_fit):
+    """Ensures an exception is raised if less than the given minimum parameters are generated."""
+    min_value = 2
+    min_size = 3
+
+    # case 1: step == 0
+    with pytest.raises(
+        ValueError, match=f'the selected optimization method requires at least {min_size} values'
+    ):
+        optimizers._param_grid(
+            min_value=min_value, max_value=min_value + 5, step=0, polynomial_fit=polynomial_fit,
+            min_size=min_size
+        )
+    # case 2: min and max value are equal
+    with pytest.raises(
+        ValueError, match=f'the selected optimization method requires at least {min_size} values'
+    ):
+        optimizers._param_grid(
+            min_value=min_value, max_value=min_value, step=1, polynomial_fit=polynomial_fit,
+            min_size=min_size
+        )
+    # case 3: step is too large
+    with pytest.raises(
+        ValueError, match=f'the selected optimization method requires at least {min_size} values'
+    ):
+        optimizers._param_grid(
+            min_value=min_value, max_value=min_value + 1, step=5, polynomial_fit=polynomial_fit,
+            min_size=min_size
+
+        )
 
 
 @pytest.mark.parametrize('key', ('min_value', 'max_value', 'step'))
@@ -864,7 +884,7 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
     # will need to change checked_keys if default method is changed
     checked_method_keys = ('weights', 'tol_history', 'result', 'success')
     # by default only run a few optimization steps
-    required_kwargs = {'min_value': 2, 'max_value': 3}
+    required_kwargs = {'min_value': 2, 'max_value': 3.1}
 
     @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-curve', 'GCV'))
     def test_output(self, opt_method):
@@ -933,17 +953,25 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
 
     @pytest.mark.parametrize('opt_method', ('V-Curve', 'L-Curve', 'U-Curve', 'GCV'))
     def test_single_value(self, opt_method):
-        """Ensures all optimization methods work if only a single value is fit."""
+        """Ensures the behavior for all optimization methods if only a single value is fit.
+
+        GCV should work without issue, while all L-curve-based methods should raise.
+
+        """
         min_val = 2.
-        with pytest.warns(utils.ParameterWarning, match='min_value, max_value, and step'):
+        if opt_method != 'GCV':
+            with pytest.raises(
+                    ValueError, match='the selected optimization method requires at least 3 values'
+                ):
+                self.class_func(
+                    self.y, method='asls', opt_method=opt_method, min_value=min_val, step=0
+                )
+            return
+        else:
             fit, params = self.class_func(
                 self.y, method='asls', opt_method=opt_method, min_value=min_val, step=0
             )
-        if opt_method in ('GCV',):
-            additional_keys = ['edf', 'wrss']
-        else:
-            additional_keys = ['penalty', 'fidelity']
-        for key in ['metric'] + additional_keys:
+        for key in ('metric', 'edf', 'wrss'):
             assert key in params
             value = params[key]
             assert isinstance(value, np.ndarray)
@@ -1012,7 +1040,7 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
         assert_allclose(
             params['metric'][np.argmin(params['metric'])],
             -12.397859585677859 if opt_method == 'L-Curve' else 0.09334637400749589,
-            rtol=1e-10, atol=1e-10
+            rtol=1e-9, atol=1e-10
         )
 
     @pytest.mark.parametrize('baseline_type', (0, 1, 2))

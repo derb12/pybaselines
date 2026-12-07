@@ -355,6 +355,62 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
     checked_keys = ()
     supports_mask = True
 
+    @pytest.mark.parametrize('axes', (0, 1, (0, 1), (1, 0)))
+    @pytest.mark.parametrize('permute', ('rows', 'columns', 'both'))
+    @pytest.mark.parametrize('use_mask', (True, False))
+    @pytest.mark.parametrize('method', ('modpoly', 'asls', 'pspline_asls'))
+    def test_match_sort_order(self, axes, permute, use_mask, method):
+        """Ensures x, z, and mask are un-sorted before the individual 1D fits.
+
+        The data being fit is not sorted before passing to the underlying 1D method, so need
+        to ensure the x, z, and mask given to the 1D Baseline fitter likewise correspond to the
+        unsorted indices. See PR #100 for additional context.
+
+        """
+        rng = np.random.default_rng(17)
+        x = np.linspace(0, 3, 11)
+        z = np.linspace(0, 2, 9)
+        data = x[:, None]**2 + z[None, :]**2 + x[:, None] * z[None, :]
+        if use_mask:
+            mask = np.zeros_like(data, dtype=bool)
+            mask[3:5, 4:6] = True
+        else:
+            mask = None
+
+        x_orig = x.copy()
+        z_orig = z.copy()
+        y_orig = data.copy()
+        mask_orig = mask.copy() if use_mask else None
+        if permute in ('rows', 'both'):
+            order = rng.permutation(x.size)
+            x, data = x[order], data[order]
+            if use_mask:
+                mask = mask[order]
+        if permute in ('columns', 'both'):
+            order = rng.permutation(z.size)
+            z, data = z[order], data[:, order]
+            if use_mask:
+                mask = mask[:, order]
+
+        sorting_fitter = self.algorithm_base(x, z, mask=mask)
+        baseline, params = sorting_fitter.individual_axes(data, axes=axes, method=method)
+        # should be same as fitting un-sorted data and then applying the same permutations
+        baseline_no_sort, params_no_sort = self.algorithm_base(
+            x_orig, z_orig, mask=mask_orig
+        ).individual_axes(y_orig, axes=axes, method=method)
+
+        assert_allclose(
+            baseline, utils._sort_array2d(baseline_no_sort, sorting_fitter._inverted_order),
+            rtol=1e-14, atol=1e-14
+        )
+        first_axis = axes if isinstance(axes, int) else axes[0]
+        first_key = 'baseline_rows' if first_axis == 0 else 'baseline_columns'
+        assert_allclose(
+            params[first_key],
+            utils._sort_array2d(params_no_sort[first_key], sorting_fitter._inverted_order),
+            rtol=1e-14, atol=1e-14
+        )
+
     @pytest.mark.parametrize('axes', (0, 1, [0], [1], (0, 1), [1, 0]))
     def test_output(self, axes):
         """
@@ -376,16 +432,6 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
             additional_keys.extend(['params_columns', 'baseline_columns'])
 
         super().test_output(additional_keys=additional_keys, axes=axes, check_method_params=False)
-
-    def test_xz_ordering(self):
-        """
-        Ensures x and z are correctly sorted.
-
-        Uses a relatively low tolerance since the fits are independent of each other
-        so they are not guaranteed to be the same when the inputs are reversed.
-
-        """
-        super().test_xz_ordering(assertion_kwargs={'rtol': 1e-6})
 
     @pytest.mark.parametrize('axes', (0, 1, [0], [1], (0, 1), [1, 0]))
     def test_input_weights(self, axes):
@@ -542,7 +588,7 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
     # will need to change checked_keys if default method is changed
     checked_method_keys = ('weights', 'tol_history', 'result', 'success')
     # by default only run a few optimization steps
-    required_kwargs = {'min_value': 2, 'max_value': 3}
+    required_kwargs = {'min_value': 2, 'max_value': 3.1}
 
     @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-curve', 'GCV'))
     def test_output(self, opt_method):
@@ -625,23 +671,45 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
                 err_msg=f'failed with key={key}'
             )
 
-    @pytest.mark.parametrize('opt_method', ('V-curve', 'U-curve', 'GCV'))
-    def test_single_value(self, opt_method):
-        """Ensures all optimization methods work if only a single value is fit."""
+    @pytest.mark.parametrize('opt_method', ('V-Curve', 'L-Curve', 'U-Curve', 'GCV'))
+    @pytest.mark.parametrize('dimension', ('rows', 'cols', 'both'))
+    def test_single_value(self, opt_method, dimension):
+        """Ensures the behavior for all optimization methods if only a single value is fit.
+
+        GCV should work without issue, while all L-curve-based methods should raise.
+
+        """
         min_val = 2.
-        with pytest.warns(utils.ParameterWarning, match='min_value, max_value, and step'):
-            fit, params = self.class_func(
-                self.y, method='asls', opt_method=opt_method, min_value=min_val, step=0
-            )
-        if opt_method in ('GCV',):
-            additional_keys = ['edf', 'wrss']
+        max_val = 5.
+        step = [1., 1.]
+        expected_shape = [3, 3]  # np.arange(2, 5, 1).size == 3
+        if dimension in ('rows', 'both'):
+            step[0] = 0
+            expected_shape[0] = 1
+        if dimension in ('cols', 'both'):
+            step[1] = 0
+            expected_shape[1] = 1
+
+        if opt_method != 'GCV':
+            with pytest.raises(
+                    ValueError, match='the selected optimization method requires at least 3 values'
+                ):
+                self.class_func(
+                    self.y, method='asls', opt_method=opt_method, min_value=min_val,
+                    max_value=max_val, step=step
+                )
+            return
         else:
-            additional_keys = ['penalty_rows', 'penalty_columns', 'fidelity']
-        for key in ['metric'] + additional_keys:
+            fit, params = self.class_func(
+                self.y, method='asls', opt_method=opt_method, min_value=min_val,
+                max_value=max_val, step=step
+            )
+
+        for key in ('metric', 'edf', 'wrss'):
             assert key in params
             value = params[key]
             assert isinstance(value, np.ndarray)
-            assert value.shape == (1, 1)
+            assert value.shape == tuple(expected_shape)
         assert isinstance(params['optimal_parameter'], tuple)
         for index in range(2):
             assert isinstance(params['optimal_parameter'][index], float)

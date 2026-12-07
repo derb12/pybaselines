@@ -42,9 +42,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
 
-from functools import lru_cache, partial
-from inspect import signature
-
 import numpy as np
 from scipy.interpolate import BSpline
 
@@ -165,84 +162,6 @@ def _spline_knots(x, num_knots=10, spline_degree=3, penalized=True):
         ))
 
     return knots
-
-
-@lru_cache(maxsize=None)
-def _bspline_has_extrapolate():
-    """
-    Checks if ``scipy.interpolate.BSpline.design_matrix`` has the `extrapolate` keyword.
-
-    Returns
-    -------
-    bool
-        True if `extrapolate` is a keyword argument, otherwise False.
-
-    Notes
-    -----
-    An equivalent function would be checking that the SciPy version is at least 1.10.0.
-
-    The bounds check in ``BSpline.design_matrix`` when ``extrapolate=False``, which is the
-    default, is slow since it uses built-in min and max on x instead of x.min() and x.max(),
-    so want to skip that check if possible.
-
-    """
-    return 'extrapolate' in signature(BSpline.design_matrix).parameters
-
-
-def _spline_basis(x, knots, spline_degree=3):
-    """
-    Constructs the spline basis matrix.
-
-    Chooses the fastest construction route based on the available options.
-
-    Parameters
-    ----------
-    x : numpy.ndarray, shape (N,)
-        The x-values for the spline.
-    knots : numpy.ndarray, shape (K,)
-        The array of knots for the spline. Should be padded on each end with
-        `spline_degree` extra knots.
-    spline_degree : int, optional
-        The degree of the spline. Default is 3, which is a cubic spline.
-
-    Returns
-    -------
-    scipy.sparse.csr_matrix, shape (N, K - `spline_degree` - 1)
-        The matrix of basis functions for the spline.
-
-    Raises
-    ------
-    ValueError
-        Raised if `knots` are outside of the range of `x`.
-
-    Notes
-    -----
-    Most checks on the inputs are skipped since this is an internal function and the
-    proper steps are assumed to be done. For more proper error handling in the inputs,
-    see :func:`scipy.interpolate.make_lsq_spline`.
-
-    """
-    # TODO drop the extrapolate check once min supported scipy version is 1.12.0 to give
-    # some wiggle room
-    if _bspline_has_extrapolate():  # extrapolate keyword added in scipy version 1.10.0
-        # do not want to actually extrapolate, but the bounds check when extrapolate=False,
-        # which is the default, is slow since it uses built-in min and max on x instead
-        # of x.min() and x.max(); as a result, skipping that bounds check and doing it
-        # using x.min() and x.max() below is ~50% faster
-        basis_func = partial(BSpline.design_matrix, extrapolate=True)
-        validate_inputs = True
-    else:
-        basis_func = BSpline.design_matrix
-        validate_inputs = False
-
-    # validate inputs only if not using scipy's version
-    if validate_inputs:
-        if x.min() < knots[spline_degree] or x.max() > knots[-spline_degree - 1]:
-            raise ValueError((
-                f'x-values are either < {knots[spline_degree]} or > {knots[-spline_degree - 1]}'
-            ))
-
-    return basis_func(x, knots, spline_degree)
 
 
 # adapted from scipy (scipy/interpolate/_bspl.pyx/_norm_eq_lsq); see license above
@@ -445,7 +364,7 @@ class SplineBasis:
         self.knots = _spline_knots(self.x, num_knots, spline_degree, True)
         self.spline_degree = spline_degree
         self.num_knots = num_knots
-        self.basis = _spline_basis(self.x, self.knots, spline_degree)
+        self.basis = BSpline.design_matrix(self.x, self.knots, spline_degree)
         self._num_bases = self.basis.shape[1]
 
     def same_basis(self, num_knots=100, spline_degree=3):

@@ -93,65 +93,14 @@ def test_spline_basis(data_fixture, num_knots, spline_degree):
     x, y = data_fixture
     knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
 
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    spline_basis = _spline_utils.SplineBasis(x, num_knots, spline_degree)
     expected_basis = BSpline.design_matrix(x, knots, spline_degree)
 
-    assert basis.shape == (len(x), len(knots) - spline_degree - 1)
+    assert spline_basis.basis.shape == (len(x), len(knots) - spline_degree - 1)
 
-    assert issparse(basis)
-    assert_allclose(basis.toarray(), expected_basis.toarray(), 1e-14, 1e-14)
-
-
-def test_spline_basis_x_bounds():
-    """
-    Ensures an exception is raised when x-values are outside of the knots range.
-
-    Hard to test all of the basis creation pathways using mock, so just rely on
-    CI to test all pathways.
-    """
-    num_knots = 20
-    spline_degree = 3
-    x = np.linspace(-1, 1, 50)
-    knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-
-    x[0] = knots[spline_degree] - 1  # lower than the knots bounds
-    with pytest.raises(ValueError):
-        _spline_utils._spline_basis(x, knots, spline_degree)
-    x[0] = -1  # reset the value so that the upper bounds can be checked
-    x[-1] = knots[-(spline_degree + 1)] + 1
-    with pytest.raises(ValueError):
-        _spline_utils._spline_basis(x, knots, spline_degree)
-
-
-def test_bspline_has_extrapolate():
-    """Validates the check for ``BSpline.design_matrix`` having an extrapolate keyword."""
-    if not hasattr(BSpline, 'design_matrix'):
-        # BSpline.design_matrix not available until scipy 1.8.0
-        with pytest.raises(AttributeError):
-            _spline_utils._bspline_has_extrapolate()
-    else:
-        spline_degree = 3
-        x = np.linspace(-1, 1, 100)
-        knots = _spline_utils._spline_knots(
-            x, num_knots=50, spline_degree=spline_degree, penalized=True
-        )
-        # check if extrapolate is actually an allowable keyword argument
-        has_extrapolate = True
-        try:
-            BSpline.design_matrix(x, knots, spline_degree, extrapolate=True)
-        except TypeError:
-            has_extrapolate = False
-
-        assert _spline_utils._bspline_has_extrapolate() == has_extrapolate
-
-        # Also check that the result is cached so that the actual check is only done once. The
-        # cache hits would depend on the test run order, so just check that calling it twice
-        # results in a non-zero hits value and that misses is 1 (the first call counts as a miss)
-        # Note that the actual check uses misses > 0 to pass if using pytest-run-parallel, where
-        # the number of misses would equal the number of threads used during testing
-        assert _spline_utils._bspline_has_extrapolate() == has_extrapolate
-        assert _spline_utils._bspline_has_extrapolate.cache_info().hits > 0
-        assert _spline_utils._bspline_has_extrapolate.cache_info().misses > 0
+    assert issparse(spline_basis.basis)
+    assert_allclose(spline_basis.basis.toarray(), expected_basis.toarray(), 1e-14, 1e-14)
+    assert_allclose(spline_basis.knots, knots, 1e-14, 1e-14)
 
 
 @pytest.mark.parametrize('num_knots', (2, 20, 201))
@@ -160,21 +109,15 @@ def test_numba_basis_len(data_fixture, num_knots, spline_degree):
     """
     Checks the length of the data attribute of the spline basis csr matrix.
 
-    The `data` attribute of the csr matrix spline basis is used in a
-    function to quickly compute ``B.T @ B`` and ``B.T @ y`` without havig to
-    recreate the basis each iteration.
-
-    Only the numba spline basis is tested, since if numba is not installed,
-    the function is not used since it is much slower than other ways to compute
-    ``B.T @ B`` and ``B.T @ y`` which do not require the data length to be a
-    specific value.
+    The `data` attribute of the csr matrix spline basis is used during solving
+    to quickly compute ``B.T @ W @ B`` and ``B.T @ W @ y`` without having to do
+    the actual sparse calculations.
 
     """
     x, y = data_fixture
-    knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    spline_basis = _spline_utils.SplineBasis(x, num_knots, spline_degree)
 
-    assert len(basis.tocsr().data) == len(x) * (spline_degree + 1)
+    assert len(spline_basis.basis.tocsr().data) == len(x) * (spline_degree + 1)
 
 
 @pytest.mark.parametrize('num_knots', (20, 101))
@@ -200,8 +143,8 @@ def test_pspline_solve(data_fixture, num_knots, spline_degree, diff_order, lower
     weights = np.random.default_rng(0).normal(0.8, 0.05, x.size)
     weights = np.clip(weights, 0, 1).astype(float)
 
-    knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    spline_basis = _spline_utils.SplineBasis(x, num_knots=num_knots, spline_degree=spline_degree)
+    basis = spline_basis.basis
     num_bases = basis.shape[1]
     penalty = _banded_utils.diff_penalty_diagonals(num_bases, diff_order, lower_only)
     penalty_matrix = _banded_utils.diff_penalty_matrix(num_bases, diff_order=diff_order)
@@ -212,9 +155,6 @@ def test_pspline_solve(data_fixture, num_knots, spline_degree, diff_order, lower
     )
     expected_spline = basis @ expected_coeffs
     with mock.patch.object(_spline_utils, '_HAS_NUMBA', has_numba):
-        spline_basis = _spline_utils.SplineBasis(
-            x, num_knots=num_knots, spline_degree=spline_degree
-        )
         pspline = _spline_utils.PSpline(
             spline_basis, lam=1, diff_order=diff_order, allow_lower=lower_only
         )
@@ -240,8 +180,8 @@ def test_pspline_factorize_solve(data_fixture, num_knots, spline_degree, diff_or
     weights = np.random.default_rng(0).normal(0.8, 0.05, x.size)
     weights = np.clip(weights, 0, 1).astype(float)
 
-    knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    spline_basis = _spline_utils.SplineBasis(x, num_knots=num_knots, spline_degree=spline_degree)
+    basis = spline_basis.basis
     num_bases = basis.shape[1]
     penalty_matrix = _banded_utils.diff_penalty_matrix(num_bases, diff_order=diff_order)
 
@@ -253,9 +193,6 @@ def test_pspline_factorize_solve(data_fixture, num_knots, spline_degree, diff_or
     if lower_only:
         lhs_banded = lhs_banded[len(lhs_banded) // 2:]
 
-    spline_basis = _spline_utils.SplineBasis(
-        x, num_knots=num_knots, spline_degree=spline_degree
-    )
     pspline = _spline_utils.PSpline(
         spline_basis, lam=1, diff_order=diff_order, allow_lower=lower_only
     )
@@ -289,8 +226,8 @@ def test_pspline_direct_solve(data_fixture, num_knots, spline_degree, diff_order
     weights = np.random.default_rng(0).normal(0.8, 0.05, x.size)
     weights = np.clip(weights, 0, 1).astype(float)
 
-    knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    spline_basis = _spline_utils.SplineBasis(x, num_knots=num_knots, spline_degree=spline_degree)
+    basis = spline_basis.basis
     num_bases = basis.shape[1]
     penalty_matrix = _banded_utils.diff_penalty_matrix(num_bases, diff_order=diff_order)
 
@@ -302,9 +239,6 @@ def test_pspline_direct_solve(data_fixture, num_knots, spline_degree, diff_order
     if lower_only:
         lhs_banded = lhs_banded[len(lhs_banded) // 2:]
 
-    spline_basis = _spline_utils.SplineBasis(
-        x, num_knots=num_knots, spline_degree=spline_degree
-    )
     pspline = _spline_utils.PSpline(
         spline_basis, lam=1, diff_order=diff_order, allow_lower=lower_only
     )
@@ -340,8 +274,8 @@ def test_pspline_make_btwb(data_fixture, num_knots, spline_degree, diff_order, l
     weights = np.random.default_rng(0).normal(0.8, 0.05, x.size)
     weights = np.clip(weights, 0, 1).astype(float)
 
-    knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    spline_basis = _spline_utils.SplineBasis(x, num_knots=num_knots, spline_degree=spline_degree)
+    basis = spline_basis.basis
 
     sparse_calc = basis.T @ diags(weights, format='csr') @ basis
     expected_output = _banded_utils._sparse_to_banded(sparse_calc)[0]
@@ -353,9 +287,6 @@ def test_pspline_make_btwb(data_fixture, num_knots, spline_degree, diff_order, l
         expected_output = expected_output[len(expected_output) // 2:]
 
     with mock.patch.object(_spline_utils, '_HAS_NUMBA', has_numba):
-        spline_basis = _spline_utils.SplineBasis(
-            x, num_knots=num_knots, spline_degree=spline_degree
-        )
         pspline = _spline_utils.PSpline(
             spline_basis, lam=1, diff_order=diff_order, allow_lower=lower_only
         )
@@ -619,9 +550,8 @@ def test_spline_basis_tk(data_fixture, num_knots, spline_degree):
     assert_allclose(knots, basis.knots, rtol=1e-12)
     assert degree == spline_degree
 
-    if hasattr(BSpline, 'design_matrix'):
-        scipy_basis = BSpline.design_matrix(x, *basis.tk)
-        assert_allclose(basis.basis.toarray(), scipy_basis.toarray(), rtol=1e-10, atol=1e-12)
+    scipy_basis = BSpline.design_matrix(x, *basis.tk)
+    assert_allclose(basis.basis.toarray(), scipy_basis.toarray(), rtol=1e-10, atol=1e-12)
 
 
 @pytest.mark.parametrize('spline_degree', (0, 1, 2, 3, 4))

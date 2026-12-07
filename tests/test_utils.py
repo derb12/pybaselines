@@ -796,7 +796,7 @@ def test_pspline_smooth(data_fixture, diff_order, num_knots, spline_degree):
     # construct the sparse solution and compare
     len_y = len(y)
     knots = _spline_utils._spline_knots(x, num_knots, spline_degree, True)
-    basis = _spline_utils._spline_basis(x, knots, spline_degree)
+    basis = BSpline.design_matrix(x, knots, spline_degree)
     num_bases = basis.shape[1]
     penalty_matrix = dia_object(
         (_banded_utils.diff_penalty_diagonals(num_bases, diff_order, lower_only=False),
