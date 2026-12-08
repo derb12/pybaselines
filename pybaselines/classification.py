@@ -60,7 +60,7 @@ from ._validation import _check_scalar, _check_scalar_variable
 from ._weighting import _safe_std_mean
 from .results import WhittakerResult
 from .utils import (
-    _MIN_FLOAT, ParameterWarning, _convert_coef, _interp_inplace, gaussian, estimate_window,
+    ParameterWarning, _convert_coef, _interp_inplace, gaussian, estimate_window,
     pad_edges, relative_difference
 )
 
@@ -665,7 +665,7 @@ class _Classification(_Algorithm):
             # but otherwise the Shannon entropy vs wavelet scale curve does not look like
             # Figure 2 in the reference; masking out non-positive values also gives an
             # incorrect entropy curve
-            shannon_entropy = -np.sum(inner * np.log(inner + _MIN_FLOAT), 0)
+            shannon_entropy = -np.sum(inner * np.log(inner + np.finfo(float).eps), 0)
             if shannon_current < shannon_old and shannon_entropy > shannon_current:
                 break
             shannon_old = shannon_current

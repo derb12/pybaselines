@@ -119,7 +119,7 @@ def test_safe_std_mean_empty():
     """
     with pytest.warns(RuntimeWarning):
         calc_std, calc_mean = _weighting._safe_std_mean(np.array(()))
-    assert_allclose(calc_std, utils._MIN_FLOAT, rtol=1e-12, atol=1e-12)
+    assert_allclose(calc_std, np.finfo(float).eps, rtol=1e-12, atol=1e-12)
     assert np.isnan(calc_mean)
 
 
@@ -129,7 +129,7 @@ def test_safe_std_mean_single():
 
     calc_std, calc_mean = _weighting._safe_std_mean(array)
 
-    assert_allclose(calc_std, utils._MIN_FLOAT, rtol=1e-12, atol=1e-12)
+    assert_allclose(calc_std, np.finfo(float).eps, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, np.mean(array), rtol=1e-12, atol=1e-12)
 
 
@@ -139,7 +139,7 @@ def test_safe_std_mean_zero():
 
     calc_std, calc_mean = _weighting._safe_std_mean(array)
 
-    assert_allclose(calc_std, utils._MIN_FLOAT, rtol=1e-12, atol=1e-12)
+    assert_allclose(calc_std, np.finfo(float).eps, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, np.mean(array), rtol=1e-12, atol=1e-12)
 
 

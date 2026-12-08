@@ -77,7 +77,7 @@ from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._banded_utils import _banded_dot_vector, _banded_to_sparse
 from ._compat import _HAS_NUMBA, dia_object, jit
 from ._validation import _check_array, _check_lam, _check_scalar
-from .utils import _MIN_FLOAT, relative_difference
+from .utils import relative_difference
 
 
 class _Misc(_Algorithm):
@@ -364,8 +364,8 @@ class _Misc(_Algorithm):
         else:
             y = y0
         # ensure that 0 + eps_0[1] > 0 to prevent numerical issues
-        eps_0 = max(eps_0, _MIN_FLOAT)
-        eps_1 = max(eps_1, _MIN_FLOAT)
+        eps_0 = max(eps_0, np.finfo(float).eps)
+        eps_1 = max(eps_1, np.finfo(float).eps)
         if smooth_half_window is None:
             smooth_half_window = 0
 

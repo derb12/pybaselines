@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 from scipy.special import erf, expit
 
-from .utils import _MIN_FLOAT, ParameterWarning, gaussian, _wrss
+from .utils import ParameterWarning, gaussian, _wrss
 from ._compat import _np_ge_2
 
 
@@ -246,13 +246,13 @@ def _safe_std_mean(array, **kwargs):
     # std would be 0 for an array with size of 1 and inf if size <= ddof; only
     # internally use ddof=1, so the second condition is already covered
     if array.size < 2:
-        std = _MIN_FLOAT
+        std = np.finfo(float).eps
     else:
         if _np_ge_2():
             kwargs['mean'] = mean
         std = np.std(array, **kwargs)
         if std == 0:
-            std = _MIN_FLOAT
+            std = np.finfo(float).eps
 
     # since mean is computed with keepdims=True for use with np.std, need to get
     # the scalar value back out using flattening and indexing to work for 1D and 2D
@@ -447,7 +447,7 @@ def _aspls_inner(residual, asymmetric_coef=2., alternate_weighting=True):
 
     # ensure alpha is not 0; otherwise, the sparsity of alpha @ penalty
     # can change, which is inefficient, as well as potentially causing numerical issues
-    abs_d = np.maximum(abs(residual), _MIN_FLOAT)
+    abs_d = np.maximum(abs(residual), np.finfo(float).eps)
     alpha_array = abs_d / abs_d.max()
 
     return weights, exit_early, alpha_array
@@ -672,8 +672,8 @@ def _quantile(residual, quantile, eps=None):
     if eps is None:
         eps = (abs(residual).max() * 1e-4)**2
     numerator = np.where(residual > 0, quantile, 1 - quantile)
-    # use max(eps, _MIN_FLOAT) to ensure that eps + 0 > 0
-    denominator = np.sqrt(residual**2 + max(eps, _MIN_FLOAT))  # approximates abs(residual)
+    # approximates abs(residual)
+    denominator = np.sqrt(residual**2 + max(eps, np.finfo(float).eps))
 
     return numerator / denominator
 
@@ -731,7 +731,10 @@ def _brpls(residual, beta):
     sigma = np.sqrt((neg_residual @ neg_residual) / neg_residual.size)
 
     inner = (residual / (sigma * np.sqrt(2))) - (sigma / (mean * np.sqrt(2)))
-    multiplier = ((beta * np.sqrt(0.5 * np.pi)) / max(1 - beta, _MIN_FLOAT)) * (sigma / mean)
+    multiplier = (
+        ((beta * np.sqrt(0.5 * np.pi)) / max(1 - beta, np.finfo(float).eps))
+        * (sigma / mean)
+    )
     # overflow occurs at 2 * multiplier * exp(max_val**2), where the 2 is from 1 + max(erf(x));
     # clip to ignore overflow warning since 1 / (1 + inf) == 0, which is fine, but can
     # also cause nan if erf(x) = -1 and exp(x**2) = inf since 0 * inf = nan
@@ -881,7 +884,7 @@ def _em(residual, sigma, fraction_noise, fraction_positive, symmetric):
             0
         )
         total_pdf += negative_pdf
-    posterior_prob_noise = noise_pdf / np.maximum(total_pdf, _MIN_FLOAT)
+    posterior_prob_noise = noise_pdf / np.maximum(total_pdf, np.finfo(float).eps)
 
     # maximization part of expectation-maximization -> update sigma and
     # fractions of each pdf

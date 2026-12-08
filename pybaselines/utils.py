@@ -26,13 +26,6 @@ from ._validation import (
 )
 
 
-# the minimum positive float values such that 1 + _MIN_FLOAT != 1
-# TODO this is mostly used to prevent dividing by 0; is there a better way to do that?
-# especially since it is usually max(value, _MIN_FLOAT) and in some cases value could be
-# < _MIN_FLOAT but still > 0 and useful; think about it
-_MIN_FLOAT = np.finfo(float).eps
-
-
 class ParameterWarning(UserWarning):
     """
     Warning issued when a parameter value is outside of the recommended range.
@@ -70,7 +63,7 @@ def relative_difference(old, new, norm_order=None):
 
     """
     numerator = np.linalg.norm(new - old, norm_order)
-    denominator = np.maximum(np.linalg.norm(old, norm_order), _MIN_FLOAT)
+    denominator = np.maximum(np.linalg.norm(old, norm_order), np.finfo(float).eps)
     return numerator / denominator
 
 

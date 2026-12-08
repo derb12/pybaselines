@@ -41,7 +41,7 @@ POSSIBILITY OF SUCH DAMAGE.
 import numpy as np
 
 from .. import _weighting
-from ..utils import _MIN_FLOAT, relative_difference, _convert_coef, _convert_coef2d
+from ..utils import relative_difference, _convert_coef, _convert_coef2d
 from ._algorithm_setup import _handle_io
 
 
@@ -722,7 +722,8 @@ def _indec_loss(residual, threshold=1.0, alpha_factor=0.99, symmetric=True):
     weights = (
         mask * residual * (2 * alpha - 1)
         - (~mask) * (
-            residual + alpha * multiple * threshold**3 / np.maximum(2 * residual**2, _MIN_FLOAT)
+            residual
+            + alpha * multiple * threshold**3 / np.maximum(2 * residual**2, np.finfo(float).eps)
         )
     )
     return weights
