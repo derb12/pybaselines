@@ -1165,8 +1165,7 @@ def _beads(y, freq_cutoff=0.005, lam_0=1.0, lam_1=1.0, lam_2=1.0, asymmetry=6,
             # slow as directly using spsolve
             Q = A_sparse @ dia_object((d_diags, offsets), shape=(num_y, num_y)) @ A_sparse
             Q += BTB
-            # TODO check that 'NATURAL' is the appropriate permutation scheme for this
-            Q_d = spsolve(Q, d, 'NATURAL')
+            Q_d = spsolve(Q, d, permc_spec='NATURAL')
 
         signal = A_sparse @ Q_d  # pure signal
         residual = y - signal  # contains baseline + noise
