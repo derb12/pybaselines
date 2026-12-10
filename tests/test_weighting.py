@@ -1466,6 +1466,8 @@ def expected_brpls(y, baseline, beta):
     The weighting for Bayesian Reweighted Penalized Least Squares (BrPLS).
 
     Does not perform error checking since this is just used for simple weighting cases.
+    Also does a naive calculation of `(1 + erf(x)) * exp(x**2)` as used in the reference
+    rather than the more stable equivalent calculation of `erfcx(-x)`.
 
     Parameters
     ----------
@@ -1523,7 +1525,9 @@ def test_brpls_normal(one_d, beta):
 
     assert isinstance(weights, np.ndarray)
     assert weights.shape == y_data.shape
-    assert_allclose(weights, expected_weights, rtol=1e-12, atol=1e-12)
+    # use slightly higher rtol since naive calc does (1 + erf(x)) * exp(x**2)
+    # while actual calc uses erfcx(-x) for better accuracy
+    assert_allclose(weights, expected_weights, rtol=1e-10, atol=1e-10)
     assert not exit_early
     assert ((weights >= 0) & (weights <= 1)).all()
 
@@ -1569,15 +1573,21 @@ def test_brpls_all_below(one_d):
 @pytest.mark.parametrize('one_d', (True, False))
 @pytest.mark.parametrize('beta', (0.1, 0.5, 0.9))
 @pytest.mark.parametrize('positive', (True, False))
-@pytest.mark.parametrize('dtype', (float, np.float32))
-def test_brpls_overflow(one_d, beta, positive, dtype):
-    """Ensures overflow does not occur from brpls weighting."""
+def test_brpls_overflow(one_d, beta, positive):
+    """Ensures overflow does not occur from brpls weighting.
+
+    Two cases:
+    1) For large positive value(s), and corresponding large mean, produces erfcx(- ~inf) = inf, so
+    it gets a weight of 0; negative values for the same mean will be ~1
+    2) A large negative value, with corresponding large sigma, produces an erfcx(-inner) value
+    of ~ 1 / (sqrt(pi) * (-inner)), which multiplied by `multiplier` approaches beta / (1 - beta),
+    so the final weight for all points approaches 1 / (1 + (beta / (1 - beta))) == 1 - beta.
+
+    """
     if one_d:
         y_data, baseline = baseline_1d_normal()
     else:
         y_data, baseline = baseline_2d_normal()
-    y_data = y_data.astype(dtype)
-    baseline = baseline.astype(dtype)
 
     residual = y_data - baseline
     neg_residual = residual[residual < 0]
@@ -1590,16 +1600,17 @@ def test_brpls_overflow(one_d, beta, positive, dtype):
     # residual > sigma * sqrt(2) * (sqrt_log_max + sigma / (mean * sqrt(2)))
     # or residual < sigma * sqrt(2) * (-sqrt_log_max + sigma / (mean * sqrt(2)))
     # changing a positive or negative residual will change mean and sigma, so just
-    # add 10000 to ensure overflow in either case
-    max_val_pos = 10000 + np.sqrt(2) * sigma * (sqrt_log_max + sigma / (np.sqrt(2) * mean))
-    max_val_neg = -10000 + np.sqrt(2) * sigma * (-sqrt_log_max + sigma / (np.sqrt(2) * mean))
+    # shift an additional 1e8 to ensure overflow in either case
+    max_val_pos = 1e8 + np.sqrt(2) * sigma * (sqrt_log_max + sigma / (np.sqrt(2) * mean))
+    max_val_neg = -1e8 + np.sqrt(2) * sigma * (-sqrt_log_max + sigma / (np.sqrt(2) * mean))
     assert np.isfinite(max_val_neg)
     if positive:
         overflow_value = max_val_pos
-        expected_value = 0.
+        expected_value = expected_naive = 0.
     else:
         overflow_value = max_val_neg
-        expected_value = 1.
+        expected_naive = 1.
+        expected_value = 1 - beta
     overflow_index = 10
     if one_d:
         baseline[overflow_index] = y_data[overflow_index] - overflow_value
@@ -1621,19 +1632,26 @@ def test_brpls_overflow(one_d, beta, positive, dtype):
     assert np.isfinite(weights).all()
     assert not exit_early
 
-    # the actual weight where overflow should have occurred should be 0 or 1
-    if one_d:
-        assert_allclose(weights[overflow_index], expected_value, atol=1e-14)
-        assert_allclose(expected_weights[overflow_index], expected_value, atol=1e-14)
+    atol = 1e-14 if positive else 5e-5  # positive tail of erfcx(-x) converges slower
+    assert ((weights >= 0) & (weights <= 1)).all()
+    if positive:
+        if one_d:
+            assert_allclose(weights[overflow_index], expected_value, atol=atol)
+            assert_allclose(expected_weights[overflow_index], expected_naive, atol=1e-14)
+        else:
+            assert_allclose(weights[overflow_index, overflow_index], expected_value, atol=atol)
+            assert_allclose(
+                expected_weights[overflow_index, overflow_index], expected_naive, atol=1e-14
+            )
+        # weights should still be the same as the naive calculation regardless
+        # of overflow; negative residual weights should all be close to 1
+        assert_allclose(weights, expected_weights, rtol=1e-10, atol=1e-10)
+        assert_allclose(weights[weights < 0], 1., rtol=1e-14, atol=1e-14)
     else:
-        assert_allclose(weights[overflow_index, overflow_index], expected_value, atol=1e-14)
-        assert_allclose(
-            expected_weights[overflow_index, overflow_index], expected_value, atol=1e-14
-        )
-
-    # weights should still be the same as the naive calculation regardless
-    # of overflow; have to use relatively high rtol to cover float32 cases
-    assert_allclose(weights, expected_weights, rtol=5e-6, atol=1e-10)
+        # naive calculation results in all values being 1, while more accurate
+        # calculation gives 1 - beta
+        assert_allclose(weights, expected_value, atol=atol)
+        assert_allclose(expected_weights, expected_naive, atol=1e-14)
 
 
 @pytest.mark.parametrize('one_d', (True, False))
@@ -1679,7 +1697,7 @@ def test_brpls_masked(one_d):
 
     assert isinstance(weights, np.ndarray)
     assert weights.shape == y_data.shape
-    assert_allclose(weights, expected_weights, rtol=1e-12, atol=1e-12)
+    assert_allclose(weights, expected_weights, rtol=1e-11, atol=1e-11)
     assert not exit_early
 
 

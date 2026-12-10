@@ -5,7 +5,7 @@ from functools import wraps
 import warnings
 
 import numpy as np
-from scipy.special import erf, expit
+from scipy.special import erfcx, expit
 
 from .utils import ParameterWarning, gaussian, _wrss
 from ._compat import _np_ge_2
@@ -707,7 +707,7 @@ def _brpls(residual, beta):
     """
     # exclude residual == 0 to ensure mean and sigma are both nonzero since both
     # are used within the denominator
-    neg_residual = residual[residual < 0].ravel()  # ravel so x @ x == sum(x**2) for 2D too
+    neg_residual = residual[residual < 0]
     pos_residual = residual[residual > 0]
     if neg_residual.size < 2 or pos_residual.size < 2:
         exit_early = True
@@ -728,27 +728,19 @@ def _brpls(residual, beta):
     # and gaussian distributions, respectively
     mean = np.mean(pos_residual)
     # sigma is the quadratic mean, ie. the root mean square
-    sigma = np.sqrt((neg_residual @ neg_residual) / neg_residual.size)
+    sigma = np.sqrt(_wrss(neg_residual) / neg_residual.size)
 
     inner = (residual / (sigma * np.sqrt(2))) - (sigma / (mean * np.sqrt(2)))
     multiplier = (
         ((beta * np.sqrt(0.5 * np.pi)) / max(1 - beta, np.finfo(float).eps))
         * (sigma / mean)
     )
-    # overflow occurs at 2 * multiplier * exp(max_val**2), where the 2 is from 1 + max(erf(x));
-    # clip to ignore overflow warning since 1 / (1 + inf) == 0, which is fine, but can
-    # also cause nan if erf(x) = -1 and exp(x**2) = inf since 0 * inf = nan
-    max_val = np.sqrt(np.log(np.finfo(residual.dtype).max))
-    max_val -= np.spacing(max_val)  # ensure limit is below max value
+    # erfcx(x) == (1 - erf(x)) * exp(x**2), and erf(-x) == -erf(x),
+    # so (1 + erf(x)) * exp(x**2) == erfcx(-x), with erfcx handling extremes and overflow
+    # better; extremes of erfcx for x=(-inf, inf) are [inf, 0], so weights are bounded
+    # to [0, 1] without issues
+    weights = 1 / (1 + multiplier * erfcx(-inner))
 
-    partial = np.exp(np.clip(inner, -max_val, max_val)**2)
-    if multiplier < 0.5:  # no need to worry about multiplication overflow
-        weights = 1 / (1 + multiplier * (1 + erf(inner)) * partial)
-    else:
-        max_val_mult = np.finfo(residual.dtype).max / (2 * multiplier)
-        max_val_mult -= np.spacing(max_val_mult)  # ensure limit is below max value
-
-        weights = 1 / (1 + multiplier * (1 + erf(inner)) * np.clip(partial, None, max_val_mult))
     return weights, exit_early
 
 
@@ -817,7 +809,7 @@ def _lsrpls(residual, iteration, alternate_weighting=False):
     # at low iterations to a step curve at higher iterations (figure 1 in the paper); setting
     # the maximum iteration to 100 still achieves this purpose while avoiding unnecessary
     # overflow for high iterations
-    inner = (10**(min(iteration, 100)) / std) * (residual - (2 * std - mean))
+    inner = (10.**(min(iteration, 100)) / std) * (residual - (2 * std - mean))
     weights = 0.5 * (1 - (inner / (1 + np.abs(inner))))
     return weights, exit_early
 
