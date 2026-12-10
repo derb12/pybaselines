@@ -366,6 +366,17 @@ class TestDietrich(ClassificationTester, ConvergenceMixin):
 
         assert params['tol_history'].size == max_iter - 1
 
+    @pytest.mark.parametrize('poly_order', (2, 3, 4))
+    def test_polynomial_fit(self, poly_order):
+        """For iterations >> 1, final baseline should approximate weighted fit excluding peaks."""
+        fit, params = self.class_func(self.y, poly_order=poly_order, tol=1e-9)
+        assert params['success']
+
+        poly_fit = np.polynomial.Polynomial.fit(
+            self.x, self.y, poly_order, w=params['mask']
+        )(self.x)
+        assert_allclose(fit, poly_fit, rtol=1e-7, atol=1e-10)
+
 
 class TestStdDistribution(ClassificationTester):
     """Class for testing std_distribution baseline."""

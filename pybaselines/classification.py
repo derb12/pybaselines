@@ -280,6 +280,10 @@ class _Classification(_Algorithm):
         params = {'mask': mask}
         baseline = rough_baseline
         if max_iter > 0:
+            # note: Step 2 in the reference discusses Savitzky-Golay filtering, but I think
+            # it's in the context of calculating the coefficients for the global polynomial
+            # fit, since it says the coefficients converge; if it were doing filtering, the
+            # filter coefficients wouldn't change -> why not just do a single weighted fit then??
             *_, pseudo_inverse = self._setup_polynomial(
                 y, poly_order=poly_order, calc_vander=True, calc_pinv=True
             )
@@ -288,8 +292,11 @@ class _Classification(_Algorithm):
             if max_iter > 1:
                 tol_history = np.empty(max_iter - 1)
                 success = False
+                peaks = np.logical_not(mask)
                 for i in range(max_iter - 1):
-                    rough_baseline[mask] = baseline[mask]
+                    # peak regions are replaced with the previous polynomial
+                    # fit (Fig. 3 in reference)
+                    rough_baseline[peaks] = baseline[peaks]
                     coef = pseudo_inverse @ rough_baseline
                     baseline = self._polynomial.vandermonde @ coef
                     calc_difference = relative_difference(old_coef, coef)
