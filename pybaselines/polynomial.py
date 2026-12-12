@@ -49,7 +49,9 @@ import numpy as np
 from ._nd import polynomial as polynomial_nd
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._compat import _HAS_NUMBA, jit
-from .utils import ParameterWarning, _convert_coef, _interp_inplace, relative_difference
+from .utils import (
+    ParameterWarning, _convert_coef, _deprecate_kwarg, _interp_inplace, relative_difference
+)
 
 
 class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
@@ -370,9 +372,10 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             return_coef=return_coef
         )
 
+    @_deprecate_kwarg(new_name='symmetric', old_name='symmetric_weights', removal_version='1.5.0')
     @_Algorithm._handle_io(sort_keys=('weights', 'coef'), require_unique=True, mask_support=2)
     def loess(self, data, fraction=0.2, total_points=None, poly_order=1, scale=3.0,
-              tol=1e-3, max_iter=10, symmetric_weights=False, use_threshold=False,
+              tol=1e-3, max_iter=10, symmetric=False, use_threshold=False,
               num_std=1, use_original=False, weights=None, return_coef=False,
               conserve_memory='deprecated', delta=None, sigma_func=None):
         """
@@ -400,11 +403,16 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             The exit criteria. Default is 1e-3.
         max_iter : int, optional
             The maximum number of iterations. Default is 10.
-        symmetric_weights : bool, optional
+        symmetric : bool, optional
             If False (default), will apply weighting asymmetrically, with residuals
             < 0 having a weight of 1, according to [1]_. If True, will apply weighting
             the same for both positive and negative residuals, which is regular LOESS.
             If `use_threshold` is True, this parameter is ignored.
+
+            .. versionchanged:: 1.3.0
+                `symmetric` was previously named `symmetric_weights`. Inputting
+                `symmetric_weights` is deprecated and will no longer be allowed in version 1.5.
+
         use_threshold : bool, optional
             If False (default), will compute weights each iteration to perform the
             robust fitting, which is regular LOESS. If True, will apply a threshold
@@ -495,6 +503,9 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             Emitted if `poly_order` is greater than 2, which can introduce numerical
             issues with small window sizes. Also emitted if a window had too few
             non-zero weights during fitting when ``Baseline.mask`` is None.
+        DeprecationWarning
+            Emitted if the keyword argument `symmetric_weights` is used instead of `symmetric`.
+
 
         Notes
         -----
@@ -626,7 +637,7 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
                         stacklevel=3
                     )
                     break
-                sqrt_w = _tukey_square(residual, scale * noise_sigma, symmetric_weights)
+                sqrt_w = _tukey_square(residual, scale * noise_sigma, symmetric)
 
         params = {'weights': sqrt_w**2, 'tol_history': tol_history[:i + 1], 'success': success}
         if return_coef:
@@ -1547,7 +1558,7 @@ def _determine_fits(x, num_x, total_points, delta):
 
 @_polynomial_wrapper
 def loess(data, x_data=None, fraction=0.2, total_points=None, poly_order=1, scale=3.0,
-          tol=1e-3, max_iter=10, symmetric_weights=False, use_threshold=False, num_std=1,
+          tol=1e-3, max_iter=10, symmetric=False, use_threshold=False, num_std=1,
           use_original=False, weights=None, return_coef=False, conserve_memory='deprecated',
           delta=None, sigma_func=None):
     """
@@ -1578,7 +1589,7 @@ def loess(data, x_data=None, fraction=0.2, total_points=None, poly_order=1, scal
         The exit criteria. Default is 1e-3.
     max_iter : int, optional
         The maximum number of iterations. Default is 10.
-    symmetric_weights : bool, optional
+    symmetric : bool, optional
         If False (default), will apply weighting asymmetrically, with residuals
         < 0 having a weight of 1, according to [9]_. If True, will apply weighting
         the same for both positive and negative residuals, which is regular LOESS.

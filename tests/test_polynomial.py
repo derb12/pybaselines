@@ -6,6 +6,7 @@ Created on March 20, 2021
 
 """
 
+from contextlib import nullcontext
 from math import ceil
 from pathlib import Path
 
@@ -449,7 +450,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         for iterations in range(4):
             output = self.algorithm_base(x, check_finite=False, assume_sorted=True).loess(
                 y, total_points=total_points, max_iter=iterations, tol=-1,
-                scale=4.0469385011764905, symmetric_weights=True, delta=0.0
+                scale=4.0469385011764905, symmetric=True, delta=0.0
             )
 
             assert_allclose(
@@ -502,7 +503,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
 
         output = self.algorithm_base(x, check_finite=False, assume_sorted=True).loess(
             y, total_points=total_points, max_iter=0, scale=4.0469385011764905,
-            symmetric_weights=True, delta=delta * (x.max() - x.min())
+            symmetric=True, delta=delta * (x.max() - x.min())
         )
 
         assert_allclose(output[0], STATSMODELS_LOESS_DELTA[delta])
@@ -547,7 +548,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         with pytest.warns(ParameterWarning, match='calculated noise scale is near 0'):
             output = self.algorithm_base(x).loess(
                 y, total_points=total_points, max_iter=3, delta=0,
-                scale=4.0469385011764905, symmetric_weights=True, tol=-1
+                scale=4.0469385011764905, symmetric=True, tol=-1
             )[0]
         expected_output = np.array([
             0, 0, 0, 0, 0, 0, 0, 0.03796574, 0.29511209, 0.44982749, 0.55017251, 0.70488791,
@@ -605,7 +606,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         with pytest.warns(ParameterWarning, match='A window had too few non-zero weights'):
             output = self.algorithm_base(x).loess(
                 y, poly_order=1, total_points=11, max_iter=max_iter, delta=0,
-                scale=4.0469385011764905, symmetric_weights=True, tol=-1
+                scale=4.0469385011764905, symmetric=True, tol=-1
             )[0]
         expected_output = np.loadtxt(
             Path(__file__).parent.joinpath(f'data/lowess_zero_weights_iter{max_iter}.csv')
@@ -654,6 +655,40 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         """Ensures a warning if emitted if conserve_memory is input."""
         with pytest.warns(DeprecationWarning, match='conserve_memory is deprecated'):
             self.class_func(self.y, conserve_memory=conserve_memory)
+
+    @ensure_deprecation(1, 5)
+    @pytest.mark.parametrize('input_old', (True, False))
+    @pytest.mark.parametrize('input_new', (True, False))
+    @pytest.mark.parametrize('input_value', (True, False))
+    def test_symmetric_weights_deprecation(self, input_old, input_new, input_value):
+        """Ensures 'symmetric' replaces 'symmetric_weights' with proper warnings or exceptions."""
+        if input_old:
+            if input_new:
+                context = pytest.raises(
+                    ValueError,
+                    match=(
+                        'both `symmetric` and `symmetric_weights` cannot be specified; '
+                        'use `symmetric`'
+                    )
+                )
+            else:
+                context = pytest.warns(
+                    DeprecationWarning,
+                    match=(
+                        '`symmetric_weights` is deprecated and will be removed in version 1.5.0; '
+                        'use `symmetric` instead'
+                    )
+                )
+        else:
+            context = nullcontext()
+
+        kwargs = {}
+        if input_old:
+            kwargs['symmetric_weights'] = input_value
+        if input_new:
+            kwargs['symmetric'] = input_value
+        with context:
+            self.class_func(self.y, **kwargs)
 
 
 class TestQuantReg(IterativePolynomialTester, RecreationMixin):
