@@ -6,6 +6,8 @@ Created on March 5, 2021
 
 """
 
+from functools import wraps
+from inspect import signature
 from math import ceil
 import warnings
 
@@ -1513,3 +1515,65 @@ def _wrss(residual, weights=None):
             resid_sum_sq = np.einsum('ij,ij,ij->', weights, residual, residual)
 
     return resid_sum_sq
+
+
+def _deprecate_kwarg(new_name, old_name, removal_version):
+    """
+    Replaces an old keyword argument with a new one.
+
+    Parameters
+    ----------
+    new_name : str, optional
+        The new keyword name.
+    old_name : str
+        The old keyword name.
+    removal_version : str, optional
+        The version that `old_name` will no longer be accepted.
+
+    Returns
+    -------
+    Callable
+        The wrapped function.
+
+    Raises
+    ------
+    ValueError
+        Raised if both `new_name` and `old_name` are input.
+
+    Warns
+    -----
+    DeprecationWarning
+        Emitted if `old_name` is used.
+
+    Notes
+    -----
+    Assumes that `new_name` took `old_name`'s position within `args`, so just need to
+    check input `kwargs`.
+
+    """
+    def outer(func):
+        func_signature = None  # delay computing the signature until it is actually needed
+
+        @wraps(func)
+        def inner(*args, **kwargs):
+            if old_name not in kwargs:
+                return func(*args, **kwargs)
+
+            nonlocal func_signature
+            if func_signature is None:
+                func_signature = signature(func)
+
+            input_old = kwargs.pop(old_name)
+            if new_name in func_signature.bind(*args, **kwargs).arguments:
+                raise ValueError(
+                    f'both `{new_name}` and `{old_name}` cannot be specified; use `{new_name}` only'
+                )
+            warnings.warn(
+                f'`{old_name}` is deprecated and will be removed in version {removal_version}; '
+                f'use `{new_name}` instead', DeprecationWarning, stacklevel=3
+            )
+            kwargs[new_name] = input_old
+            return func(*args, **kwargs)
+
+        return inner
+    return outer
