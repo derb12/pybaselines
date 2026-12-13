@@ -139,11 +139,11 @@ imodpoly (Improved Modified Polynomial)
     create_plots(y, baseline)
 
 
-penalized_poly (Penalized Polynomial)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+robust_poly (Robust Polynomial)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:meth:`~.Baseline2D.penalized_poly`:
-:ref:`explanation for the algorithm <user_guide/algorithms/algorithms_1d/polynomial:penalized_poly (Penalized Polynomial)>`.
+:meth:`~.Baseline2D.robust_poly`:
+:ref:`explanation for the algorithm <user_guide/algorithms/algorithms_1d/polynomial:robust_poly (Robust Polynomial)>`.
 
 .. plot::
    :align: center
@@ -152,7 +152,7 @@ penalized_poly (Penalized Polynomial)
    :show-source-link: True
 
     # to see contents of create_data function, look at the top-most algorithm's code
-    baseline, params = baseline_fitter.penalized_poly(y, poly_order=(1, 2), max_cross=0)
+    baseline, params = baseline_fitter.robust_poly(y, poly_order=(1, 2), max_cross=0)
     create_plots(y, baseline)
 
 

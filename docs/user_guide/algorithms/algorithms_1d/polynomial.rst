@@ -171,7 +171,7 @@ Penalizing Outliers
 ~~~~~~~~~~~~~~~~~~~
 
 The polynomial algorithms in pybaselines that penalize outliers include
-:meth:`~.Baseline.penalized_poly`, which incorporates the penalty directly into the
+:meth:`~.Baseline.robust_poly`, which incorporates the penalty directly into the
 minimized cost function, and :meth:`~.Baseline.loess` (if ``use_threshold`` is False)
 and :meth:`~.Baseline.quant_reg`, which use
 :ref:`iterative reweighting <iterative-reweighting-explanation>` to apply lower weights
@@ -275,13 +275,13 @@ and both `modpoly` and `imodpoly` are sometimes referred to as "IPF" or "Iterati
         ax.plot(baseline, 'g--')
 
 
-penalized_poly (Penalized Polynomial)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+robust_poly (Robust Polynomial)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:meth:`~.Baseline.penalized_poly` (typically referred to as "backcor" in literature) fits a
+:meth:`~.Baseline.robust_poly` (typically referred to as "backcor" in literature) fits a
 polynomial baseline to data using non-quadratic cost functions. Compared to the quadratic
 cost function used in typical least-squares as discussed above, non-quadratic cost functions
-allow outliers above a user-defined threshold to have less effect on the fit. pentalized_poly
+allow outliers above a user-defined threshold to have less effect on the fit. robust_poly
 has three different cost functions:
 
 * Huber
@@ -389,7 +389,7 @@ The plots below show the symmetric and asymmetric forms of the cost functions.
         else:
             cost_function = 'asymmetric_truncated_quadratic'
             poly_order = i + 1
-        baseline, params = baseline_fitter.penalized_poly(
+        baseline, params = baseline_fitter.robust_poly(
             y, poly_order=poly_order, threshold=1.2, cost_function=cost_function
         )
         ax.plot(baseline, 'g--')
@@ -406,7 +406,7 @@ is reduced by iterative reweighting.
 
 .. note::
    Although not its intended use, the loess function can be used for smoothing like
-   "traditional loess", simply by setting ``symmetric_weights`` to True and ``scale`` to ~4.05;
+   "traditional loess", simply by setting ``symmetric`` to True and ``scale`` to ~4.05;
    however, it is recommended to use
    statsmodels's :func:`~statsmodels.nonparametric.smoothers_lowess.lowess` implementation for
    just smoothing instead.
@@ -422,9 +422,9 @@ is reduced by iterative reweighting.
     baseline_fitter = Baseline(x)
     for i, (ax, y) in enumerate(zip(axes, data)):
         if i == 4:
-            symmetric_weights = True
+            symmetric = True
         else:
-            symmetric_weights = False
+            symmetric = False
         if i == 1:
             fraction = 0.55
             scale = 1.5  # reduce scale to lower the effect of grouped peaks
@@ -438,7 +438,7 @@ is reduced by iterative reweighting.
 
         baseline, params = baseline_fitter.loess(
             y, poly_order=poly_order, scale=scale, fraction=fraction,
-            symmetric_weights=symmetric_weights
+            symmetric=symmetric
         )
         ax.plot(baseline, 'g--')
 

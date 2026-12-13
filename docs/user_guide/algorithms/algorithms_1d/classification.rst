@@ -292,17 +292,17 @@ peak positions.
     baseline_fitter = Baseline(x)
     for i, (ax, y) in enumerate(zip(axes, data)):
         if i == 1:
-            segments = [100, 250, 300]
+            sections = [100, 250, 300]
         elif i == 3:
-            segments = [250, 380]
+            sections = [250, 380]
         else:
-            segments = 1
+            sections = 1
         if i < 4:
             smooth_half_window = 5
         else:
             smooth_half_window = 0
         baseline, params = baseline_fitter.rubberband(
-            y, segments=segments, lam=0, smooth_half_window=smooth_half_window
+            y, sections=sections, lam=0, smooth_half_window=smooth_half_window
         )
         ax.plot(baseline, 'g--')
 
@@ -322,17 +322,17 @@ slightly reduced, as seen below.
     baseline_fitter = Baseline(x)
     for i, (ax, y) in enumerate(zip(axes, data)):
         if i == 1:
-            segments = [100, 250, 300]
+            sections = [100, 250, 300]
         elif i == 3:
-            segments = [380]
+            sections = [380]
         else:
-            segments = 1
+            sections = 1
         if i < 4:
             smooth_half_window = 5
         else:
             smooth_half_window = 0
         baseline, params = baseline_fitter.rubberband(
-            y, segments=segments, lam=100, smooth_half_window=smooth_half_window
+            y, sections=sections, lam=100, smooth_half_window=smooth_half_window
         )
         ax.plot(baseline, 'g--')
 
