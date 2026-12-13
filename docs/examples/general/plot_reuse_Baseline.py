@@ -44,13 +44,13 @@ noise = np.random.default_rng(0).normal(0, 0.1, len(x))
 y = signal + baseline + noise
 
 # %%
-# Six different methods will be timed. The polynomial method :meth:`~pybaselines.Baseline.penalized_poly`,
+# Six different methods will be timed. The polynomial method :meth:`~pybaselines.Baseline.robust_poly`,
 # the spline method :meth:`~pybaselines.Baseline.mixture_model`, the Whittaker smoothing method
 # :meth:`~pybaselines.Baseline.iarpls`, the morphological method :meth:`~pybaselines.Baseline.mor`, the smoothing
 # method :meth:`~pybaselines.Baseline.ria`, and the classification method :meth:`~pybaselines.Baseline.std_distribution`.
 
 methods = (
-    ('penalized_poly', {'poly_order': 4}),
+    ('robust_poly', {'poly_order': 4}),
     ('mixture_model', {'lam': 1e5}),
     ('iarpls', {'lam': 1e5}),
     ('mor', {'half_window': 30}),

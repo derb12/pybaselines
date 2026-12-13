@@ -49,7 +49,9 @@ import numpy as np
 from ._nd import polynomial as polynomial_nd
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._compat import _HAS_NUMBA, jit
-from .utils import ParameterWarning, _convert_coef, _interp_inplace, relative_difference
+from .utils import (
+    ParameterWarning, _convert_coef, _deprecate_kwarg, _interp_inplace, relative_difference
+)
 
 
 class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
@@ -274,14 +276,17 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             return_coef=return_coef, num_std=num_std
         )
 
-    def penalized_poly(self, data, poly_order=2, tol=1e-3, max_iter=250, weights=None,
-                       cost_function='asymmetric_truncated_quadratic', threshold=None,
-                       alpha_factor=0.99, return_coef=False):
+    def robust_poly(self, data, poly_order=2, tol=1e-3, max_iter=250, weights=None,
+                    cost_function='asymmetric_truncated_quadratic', threshold=None,
+                    alpha_factor=0.99, return_coef=False):
         """
         Fits a polynomial baseline using a non-quadratic cost function.
 
         The non-quadratic cost functions penalize residuals with larger values,
         giving a more robust fit compared to normal least-squares.
+
+        .. versionadded:: 1.3.0
+            Was named "penalized_poly" in prior versions.
 
         Parameters
         ----------
@@ -353,7 +358,8 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
 
         Notes
         -----
-        In baseline literature, this procedure is sometimes called "backcor".
+        In baseline correction literature, this method is typically called "backcor" when
+        using Huber or truncated quadratic cost functions.
 
         References
         ----------
@@ -364,15 +370,40 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             Correction. Applied Spectroscopy, 2015, 69(7), 834-842.
 
         """
-        return super().penalized_poly(
+        return super().robust_poly(
             data, poly_order=poly_order, tol=tol, max_iter=max_iter, weights=weights,
             cost_function=cost_function, threshold=threshold, alpha_factor=alpha_factor,
             return_coef=return_coef
         )
 
+    # NOTE: all args and kwargs need to be added so that optimizers still work with penalized_poly
+    def penalized_poly(self, data, poly_order=2, tol=1e-3, max_iter=250, weights=None,
+                       cost_function='asymmetric_truncated_quadratic', threshold=None,
+                       alpha_factor=0.99, return_coef=False):
+        """
+        Deprecated alias for :meth:`~.Baseline.robust_poly`.
+
+        .. deprecated:: 1.3.0
+            Use :meth:`~.Baseline.robust_poly` instead. "penalized_poly" will be removed
+            in version 1.5.0.
+
+        """  # noqa: DOC201
+        warnings.warn(
+            (
+                '"penalized_poly" is deprecated and will be removed in version 1.5.0. '
+                'Use "robust_poly" instead'
+            ), DeprecationWarning, stacklevel=2
+        )
+        return self.robust_poly(
+            data, poly_order=poly_order, tol=tol, max_iter=max_iter, weights=weights,
+            cost_function=cost_function, threshold=threshold, alpha_factor=alpha_factor,
+            return_coef=return_coef
+        )
+
+    @_deprecate_kwarg(new_name='symmetric', old_name='symmetric_weights', removal_version='1.5.0')
     @_Algorithm._handle_io(sort_keys=('weights', 'coef'), require_unique=True, mask_support=2)
     def loess(self, data, fraction=0.2, total_points=None, poly_order=1, scale=3.0,
-              tol=1e-3, max_iter=10, symmetric_weights=False, use_threshold=False,
+              tol=1e-3, max_iter=10, symmetric=False, use_threshold=False,
               num_std=1, use_original=False, weights=None, return_coef=False,
               conserve_memory='deprecated', delta=None, sigma_func=None):
         """
@@ -400,11 +431,16 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             The exit criteria. Default is 1e-3.
         max_iter : int, optional
             The maximum number of iterations. Default is 10.
-        symmetric_weights : bool, optional
+        symmetric : bool, optional
             If False (default), will apply weighting asymmetrically, with residuals
             < 0 having a weight of 1, according to [1]_. If True, will apply weighting
             the same for both positive and negative residuals, which is regular LOESS.
             If `use_threshold` is True, this parameter is ignored.
+
+            .. versionchanged:: 1.3.0
+                `symmetric` was previously named `symmetric_weights`. Inputting
+                `symmetric_weights` is deprecated and will no longer be allowed in version 1.5.
+
         use_threshold : bool, optional
             If False (default), will compute weights each iteration to perform the
             robust fitting, which is regular LOESS. If True, will apply a threshold
@@ -495,6 +531,9 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             Emitted if `poly_order` is greater than 2, which can introduce numerical
             issues with small window sizes. Also emitted if a window had too few
             non-zero weights during fitting when ``Baseline.mask`` is None.
+        DeprecationWarning
+            Emitted if the keyword argument `symmetric_weights` is used instead of `symmetric`.
+
 
         Notes
         -----
@@ -626,7 +665,7 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
                         stacklevel=3
                     )
                     break
-                sqrt_w = _tukey_square(residual, scale * noise_sigma, symmetric_weights)
+                sqrt_w = _tukey_square(residual, scale * noise_sigma, symmetric)
 
         params = {'weights': sqrt_w**2, 'tol_history': tol_history[:i + 1], 'success': success}
         if return_coef:
@@ -1110,9 +1149,9 @@ def imodpoly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250, weights=No
 
 
 @_polynomial_wrapper
-def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
-                   weights=None, cost_function='asymmetric_truncated_quadratic',
-                   threshold=None, alpha_factor=0.99, return_coef=False):
+def robust_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
+                weights=None, cost_function='asymmetric_truncated_quadratic',
+                threshold=None, alpha_factor=0.99, return_coef=False):
     """
     Fits a polynomial baseline using a non-quadratic cost function.
 
@@ -1199,6 +1238,20 @@ def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
            Laboratory Systems, 2005, 76(2), 121-133.
     .. [8] Liu, J., et al. Goldindec: A Novel Algorithm for Raman Spectrum Baseline
            Correction. Applied Spectroscopy, 2015, 69(7), 834-842.
+
+    """
+
+
+@_polynomial_wrapper
+def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
+                   weights=None, cost_function='asymmetric_truncated_quadratic',
+                   threshold=None, alpha_factor=0.99, return_coef=False):
+    """
+    Deprecated alias for :func:`~.polynomial.robust_poly`.
+
+    .. deprecated:: 1.3.0
+        Use :func:`~.polynomial.robust_poly` instead. "penalized_poly" will be removed
+        in version 1.5.0.
 
     """
 
@@ -1547,7 +1600,7 @@ def _determine_fits(x, num_x, total_points, delta):
 
 @_polynomial_wrapper
 def loess(data, x_data=None, fraction=0.2, total_points=None, poly_order=1, scale=3.0,
-          tol=1e-3, max_iter=10, symmetric_weights=False, use_threshold=False, num_std=1,
+          tol=1e-3, max_iter=10, symmetric=False, use_threshold=False, num_std=1,
           use_original=False, weights=None, return_coef=False, conserve_memory='deprecated',
           delta=None, sigma_func=None):
     """
@@ -1578,7 +1631,7 @@ def loess(data, x_data=None, fraction=0.2, total_points=None, poly_order=1, scal
         The exit criteria. Default is 1e-3.
     max_iter : int, optional
         The maximum number of iterations. Default is 10.
-    symmetric_weights : bool, optional
+    symmetric : bool, optional
         If False (default), will apply weighting asymmetrically, with residuals
         < 0 having a weight of 1, according to [9]_. If True, will apply weighting
         the same for both positive and negative residuals, which is regular LOESS.

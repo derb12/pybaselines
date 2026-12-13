@@ -6,6 +6,7 @@ Created on July 3, 2021
 
 """
 
+from contextlib import nullcontext
 import inspect
 
 import numpy as np
@@ -463,65 +464,65 @@ class TestRubberband(ClassificationTester):
 
     func_name = 'rubberband'
 
-    def test_segments_scalar_vs_array(self):
-        """Compares scalar and array-like segments in the case they should have the same value."""
-        segments = 5
-        manual_segments = np.arange(segments + 1) * len(self.x) // segments
+    def test_sections_scalar_vs_array(self):
+        """Compares scalar and array-like sections in the case they should have the same value."""
+        sections = 5
+        manual_sections = np.arange(sections + 1) * len(self.x) // sections
 
-        output_1 = self.class_func(self.y, segments=segments)[0]
-        output_2 = self.class_func(self.y, segments=manual_segments)[0]
+        output_1 = self.class_func(self.y, sections=sections)[0]
+        output_2 = self.class_func(self.y, sections=manual_sections)[0]
 
         assert_allclose(output_1, output_2, rtol=1e-12)
 
-    def test_segment_repeats(self):
-        """Ensures repeated segments are only counted once."""
-        segments_1 = [250, 500, 750]
-        segments_2 = [250, 500, 750, 250, 500, 750]
-        segments_3 = [0, 250, 500, 750, len(self.x)]
+    def test_sections_repeats(self):
+        """Ensures repeated sections are only counted once."""
+        sections_1 = [250, 500, 750]
+        sections_2 = [250, 500, 750, 250, 500, 750]
+        sections_3 = [0, 250, 500, 750, len(self.x)]
 
-        output_1 = self.class_func(self.y, segments=segments_1)[0]
-        output_2 = self.class_func(self.y, segments=segments_2)[0]
-        output_3 = self.class_func(self.y, segments=segments_3)[0]
+        output_1 = self.class_func(self.y, sections=sections_1)[0]
+        output_2 = self.class_func(self.y, sections=sections_2)[0]
+        output_3 = self.class_func(self.y, sections=sections_3)[0]
 
         assert_allclose(output_1, output_2, rtol=1e-12)
         assert_allclose(output_1, output_3, rtol=1e-12)
 
-    def test_incorrect_scalar_segments_fail(self):
+    def test_incorrect_scalar_sections_fail(self):
         """Ensures scalar values less than 1 or greater than len(x) // 3 fail."""
-        max_segments = len(self.x) // 3
-        self.class_func(self.y, segments=max_segments)
+        max_sections = len(self.x) // 3
+        self.class_func(self.y, sections=max_sections)
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=max_segments + 1)
+            self.class_func(self.y, sections=max_sections + 1)
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=0)
+            self.class_func(self.y, sections=0)
 
-    def test_incorrect_array_segments_fail(self):
+    def test_incorrect_array_sections_fail(self):
         """Ensures array values less than 0, greater than len(x), or too small spacing fail."""
-        max_segments = len(self.x) // 3
-        segments = np.arange(max_segments + 1) * len(self.x) // max_segments
-        self.class_func(self.y, segments=segments)
+        max_sections = len(self.x) // 3
+        sections = np.arange(max_sections + 1) * len(self.x) // max_sections
+        self.class_func(self.y, sections=sections)
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=segments + 1)
+            self.class_func(self.y, sections=sections + 1)
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=segments - 1)
+            self.class_func(self.y, sections=sections - 1)
 
-        segments = [10, 15]  # ensure index 15 works before trying failing cases
-        self.class_func(self.y, segments=segments)
+        sections = [10, 15]  # ensure index 15 works before trying failing cases
+        self.class_func(self.y, sections=sections)
 
-        segments = [-1, 15]
+        sections = [-1, 15]
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=segments)
+            self.class_func(self.y, sections=sections)
 
-        segments = [15, len(self.x) + 1]
+        sections = [15, len(self.x) + 1]
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=segments)
+            self.class_func(self.y, sections=sections)
 
-        segments = [15, 18]
-        self.class_func(self.y, segments=segments)
+        sections = [15, 18]
+        self.class_func(self.y, sections=sections)
 
-        segments = [15, 17]
+        sections = [15, 17]
         with pytest.raises(ValueError):
-            self.class_func(self.y, segments=segments)
+            self.class_func(self.y, sections=sections)
 
     @pytest.mark.parametrize('lam', [0, None])
     def test_zero_lam_interp(self, lam):
@@ -537,12 +538,12 @@ class TestRubberband(ClassificationTester):
             self.class_func(self.y, lam=lam)
 
     @pytest.mark.parametrize('diff_order', [1, 2])
-    @pytest.mark.parametrize('segments', (1, 5, [10, 50]))
+    @pytest.mark.parametrize('sections', (1, 5, [10, 50]))
     @pytest.mark.parametrize('lam', [0.1, 1])
-    def test_smoothing(self, segments, lam, diff_order):
+    def test_smoothing(self, sections, lam, diff_order):
         """Ensures the whittaker smoothing is correct."""
         output, params = self.class_func(
-            self.y, segments=segments, lam=lam, diff_order=diff_order,
+            self.y, sections=sections, lam=lam, diff_order=diff_order,
             smooth_half_window=0
         )
 
@@ -604,6 +605,40 @@ class TestRubberband(ClassificationTester):
         if lam > 0:
             additional_keys.extend(['weights', 'result'])
         super().test_output(additional_keys=additional_keys, lam=lam)
+
+    @ensure_deprecation(1, 5)
+    @pytest.mark.parametrize('input_old', (True, False))
+    @pytest.mark.parametrize('input_new', (True, False))
+    @pytest.mark.parametrize('input_value', (1, 5))
+    def test_segments_deprecation(self, input_old, input_new, input_value):
+        """Ensures 'sections' replaces 'segments' with proper warnings or exceptions."""
+        if input_old:
+            if input_new:
+                context = pytest.raises(
+                    ValueError,
+                    match=(
+                        'both `sections` and `segments` cannot be specified; '
+                        'use `sections`'
+                    )
+                )
+            else:
+                context = pytest.warns(
+                    DeprecationWarning,
+                    match=(
+                        '`segments` is deprecated and will be removed in version 1.5.0; '
+                        'use `sections` instead'
+                    )
+                )
+        else:
+            context = nullcontext()
+
+        kwargs = {}
+        if input_old:
+            kwargs['segments'] = input_value
+        if input_new:
+            kwargs['sections'] = input_value
+        with context:
+            self.class_func(self.y, **kwargs)
 
 
 class TestCornerCutting(ClassificationTester):

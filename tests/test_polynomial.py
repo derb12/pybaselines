@@ -6,6 +6,7 @@ Created on March 20, 2021
 
 """
 
+from contextlib import nullcontext
 from math import ceil
 from pathlib import Path
 
@@ -230,10 +231,10 @@ class TestIModPoly(IterativePolynomialTester, WeightMaskingMixin):
         assert_allclose(fit, simple_fit, rtol=1e-12, atol=1e-12)
 
 
-class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
-    """Class for testing penalized_poly baseline."""
+class TestRobustPoly(IterativePolynomialTester, WeightMaskingMixin):
+    """Class for testing robust_poly baseline."""
 
-    func_name = 'penalized_poly'
+    func_name = 'robust_poly'
 
     @pytest.mark.parametrize('use_class', (True, False))
     @pytest.mark.parametrize(
@@ -269,17 +270,17 @@ class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
         """
         Tests that weighting is correctly applied by comparing to other algorithms.
 
-        Weights were not included in the original penalized_poly method developed
+        Weights were not included in the original robust_poly method developed
         in [1]_, so need to ensure that their usage in pybaselines is correct.
 
-        According to [1]_ (and independently verified), the penalized_poly function
+        According to [1]_ (and independently verified), the robust_poly function
         with the asymmetric truncated quadratic cost function, a threshold of 0, and
         an alpha_factor of 1 should be the same as the output of the ModPoly algorithm.
 
-        Furthermore, the penalized_poly with any symmetric cost function and a threshold
+        Furthermore, the robust_poly with any symmetric cost function and a threshold
         of infinity should equal to the output of a regular polynomial fit.
 
-        Therefore, to ensure that weighting is correct for the penalized_poly, check
+        Therefore, to ensure that weighting is correct for the robust_poly, check
         both conditions.
 
         References
@@ -319,27 +320,49 @@ class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
             self.x, self.y, poly_order,
             w=np.sqrt(weights) if weights is not None else None
         )(self.x)
-        penalized_poly_1 = self.class_func(
+        robust_poly_1 = self.class_func(
             self.y, poly_order, cost_function='s_huber', threshold=1e10, weights=weights
         )[0]
 
-        assert_allclose(poly_baseline, penalized_poly_1, rtol=1e-10, atol=1e-12)
+        assert_allclose(poly_baseline, robust_poly_1, rtol=1e-10, atol=1e-12)
 
         modpoly_baseline = polynomial.modpoly(
             self.y, self.x, poly_order, tol=tol, weights=weights, use_original=True
         )[0]
-        penalized_poly_2 = self.class_func(
+        robust_poly_2 = self.class_func(
             self.y, poly_order, cost_function='a_truncated_quadratic',
             threshold=0, weights=weights, alpha_factor=1, tol=tol
         )[0]
 
-        assert_allclose(modpoly_baseline, penalized_poly_2, rtol=1e-10, atol=1e-12)
+        assert_allclose(modpoly_baseline, robust_poly_2, rtol=1e-10, atol=1e-12)
 
     @pytest.mark.parametrize('alpha_factor', (-0.1, 0, 1.01))
     def test_wrong_alpha_factor_fails(self, alpha_factor):
         """Ensures an alpha factor outside of (0, 1] fails."""
         with pytest.raises(ValueError):
             self.class_func(self.y, alpha_factor=alpha_factor)
+
+
+@pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
+class TestPenalizedPoly(TestRobustPoly):
+    """Class for testing penalized_poly baseline."""
+
+    func_name = 'penalized_poly'
+
+    @ensure_deprecation(1, 5)  # remove the entire test class in v1.5
+    def test_compare_to_robust_poly(self):
+        """Ensures penalized_poly outputs the same as robust_poly."""
+        with pytest.warns(DeprecationWarning, match='"penalized_poly" is deprecated'):
+            out = self.class_func(self.y)[0]
+
+        out2 = self.algorithm_base(self.x).robust_poly(self.y)[0]
+
+        assert_allclose(out, out2, rtol=1e-15, atol=1e-15)
+
+    def test_ensure_wrapped(self):
+        """penalized_poly just calls robust_poly, so it is not wrapped."""
+        with pytest.raises(AssertionError):
+            super().test_ensure_wrapped()
 
 
 class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
@@ -449,7 +472,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         for iterations in range(4):
             output = self.algorithm_base(x, check_finite=False, assume_sorted=True).loess(
                 y, total_points=total_points, max_iter=iterations, tol=-1,
-                scale=4.0469385011764905, symmetric_weights=True, delta=0.0
+                scale=4.0469385011764905, symmetric=True, delta=0.0
             )
 
             assert_allclose(
@@ -502,7 +525,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
 
         output = self.algorithm_base(x, check_finite=False, assume_sorted=True).loess(
             y, total_points=total_points, max_iter=0, scale=4.0469385011764905,
-            symmetric_weights=True, delta=delta * (x.max() - x.min())
+            symmetric=True, delta=delta * (x.max() - x.min())
         )
 
         assert_allclose(output[0], STATSMODELS_LOESS_DELTA[delta])
@@ -547,7 +570,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         with pytest.warns(ParameterWarning, match='calculated noise scale is near 0'):
             output = self.algorithm_base(x).loess(
                 y, total_points=total_points, max_iter=3, delta=0,
-                scale=4.0469385011764905, symmetric_weights=True, tol=-1
+                scale=4.0469385011764905, symmetric=True, tol=-1
             )[0]
         expected_output = np.array([
             0, 0, 0, 0, 0, 0, 0, 0.03796574, 0.29511209, 0.44982749, 0.55017251, 0.70488791,
@@ -605,7 +628,7 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         with pytest.warns(ParameterWarning, match='A window had too few non-zero weights'):
             output = self.algorithm_base(x).loess(
                 y, poly_order=1, total_points=11, max_iter=max_iter, delta=0,
-                scale=4.0469385011764905, symmetric_weights=True, tol=-1
+                scale=4.0469385011764905, symmetric=True, tol=-1
             )[0]
         expected_output = np.loadtxt(
             Path(__file__).parent.joinpath(f'data/lowess_zero_weights_iter{max_iter}.csv')
@@ -654,6 +677,40 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         """Ensures a warning if emitted if conserve_memory is input."""
         with pytest.warns(DeprecationWarning, match='conserve_memory is deprecated'):
             self.class_func(self.y, conserve_memory=conserve_memory)
+
+    @ensure_deprecation(1, 5)
+    @pytest.mark.parametrize('input_old', (True, False))
+    @pytest.mark.parametrize('input_new', (True, False))
+    @pytest.mark.parametrize('input_value', (True, False))
+    def test_symmetric_weights_deprecation(self, input_old, input_new, input_value):
+        """Ensures 'symmetric' replaces 'symmetric_weights' with proper warnings or exceptions."""
+        if input_old:
+            if input_new:
+                context = pytest.raises(
+                    ValueError,
+                    match=(
+                        'both `symmetric` and `symmetric_weights` cannot be specified; '
+                        'use `symmetric`'
+                    )
+                )
+            else:
+                context = pytest.warns(
+                    DeprecationWarning,
+                    match=(
+                        '`symmetric_weights` is deprecated and will be removed in version 1.5.0; '
+                        'use `symmetric` instead'
+                    )
+                )
+        else:
+            context = nullcontext()
+
+        kwargs = {}
+        if input_old:
+            kwargs['symmetric_weights'] = input_value
+        if input_new:
+            kwargs['symmetric'] = input_value
+        with context:
+            self.class_func(self.y, **kwargs)
 
 
 class TestQuantReg(IterativePolynomialTester, RecreationMixin):
@@ -763,7 +820,7 @@ class TestGoldindec(PolynomialTester, WeightMaskingMixin, ConvergenceMixin):
 
         For uniform weights, the reference baseline is simply the unweighted calculation,
         since they should be equal. For non-uniform weights, compare to the output of
-        penalized_poly, whose weighting is correctly tested, using the output optimal
+        robust_poly, whose weighting is correctly tested, using the output optimal
         threshold.
 
         """
@@ -794,8 +851,8 @@ class TestGoldindec(PolynomialTester, WeightMaskingMixin, ConvergenceMixin):
         if uniform_weights:
             reference_baseline = self.class_func(self.y, poly_order=poly_order)[0]
         else:
-            reference_baseline = polynomial.penalized_poly(
-                self.y, self.x, poly_order=poly_order, weights=weights,
+            reference_baseline = self.algorithm_base(self.x).robust_poly(
+                self.y, poly_order=poly_order, weights=weights,
                 threshold=params['threshold'], cost_function='a_indec'
             )[0]
 
