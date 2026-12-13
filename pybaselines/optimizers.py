@@ -18,7 +18,7 @@ import numpy as np
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._nd.optimizers import _OptimizersNDMixin
 from ._validation import _check_optional_array, _check_scalar
-from .utils import _get_edges, _sort_array, _wrss, gaussian
+from .utils import _deprecate_kwarg, _get_edges, _sort_array, _wrss, gaussian
 
 
 class _Optimizers(_Algorithm, _OptimizersNDMixin):
@@ -458,8 +458,9 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
 
         return np.maximum.reduce(baselines), params
 
+    @_deprecate_kwarg(new_name='lam_smooth', old_name='lam', removal_version='1.5.0')
     @_Algorithm._handle_io
-    def custom_bc(self, data, method='asls', regions=((None, None),), sampling=1, lam=None,
+    def custom_bc(self, data, method='asls', regions=((None, None),), sampling=1, lam_smooth=None,
                   diff_order=2, method_kwargs=None):
         """
         Customized baseline correction for fine tuned stiffness of the baseline at specific regions.
@@ -484,10 +485,15 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
             integer, then all regions will use the same index step size; if `sampling` is an
             array-like, its length must be equal to `M`, the first dimension in `regions`.
             Default is 1, which will use all points.
-        lam : float or None, optional
+        lam_smooth : float or None, optional
             The value for smoothing the calculated interpolated baseline using Whittaker
             smoothing, in order to reduce the kinks between regions. Default is None, which
             will not smooth the baseline; a value of 0 will also not perform smoothing.
+
+            .. versionchanged:: 1.3.0
+                `lam_smooth` was previously named `lam`. Inputting `lam` is deprecated
+                and will no longer be allowed in version 1.5.
+
         diff_order : int, optional
             The difference order used for Whittaker smoothing of the calculated baseline.
             Default is 2.
@@ -519,6 +525,11 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
             as `rois.shape[0]`, if any values in `sampling` or `regions` is less than 1, if
             segments in `regions` overlap, or if any value in `regions` is greater than the
             length of the input data.
+
+        Warns
+        -----
+        DeprecationWarning
+            Emitted if the keyword argument `lam` is used instead of `lam_smooth`.
 
         Notes
         -----
@@ -601,8 +612,8 @@ class _Optimizers(_Algorithm, _OptimizersNDMixin):
 
         baseline = np.interp(self.x, x_fit, baseline_fit)
         params['baseline_fit'] = baseline_fit
-        if lam is not None and lam != 0:
-            _, _, whittaker_system = self._setup_whittaker(y, lam=lam, diff_order=diff_order)
+        if lam_smooth is not None and lam_smooth != 0:
+            _, _, whittaker_system = self._setup_whittaker(y, lam=lam_smooth, diff_order=diff_order)
             baseline = whittaker_system.solve(baseline, weights=1)
 
         return baseline, params
@@ -1501,8 +1512,8 @@ def adaptive_minmax(data, x_data=None, poly_order=None, method='modpoly',
 
 
 @_optimizers_wrapper
-def custom_bc(data, x_data=None, method='asls', regions=((None, None),), sampling=1, lam=None,
-              diff_order=2, method_kwargs=None):
+def custom_bc(data, x_data=None, method='asls', regions=((None, None),), sampling=1,
+              lam_smooth=None, diff_order=2, method_kwargs=None):
     """
     Customized baseline correction for fine tuned stiffness of the baseline at specific regions.
 

@@ -1196,3 +1196,42 @@ def test_wrss(one_d, use_weights):
     output = utils._wrss(y, weights)
 
     assert_allclose(output, expected, rtol=1e-14, atol=1e-14)
+
+
+@pytest.mark.parametrize('use_default', (True, False))
+def test_deprecate_kwarg(use_default):
+    """
+    Ensures _deprecate_kwarg decorator works as expected.
+
+    Test both default and non-default inputs to ensure they're both picked up as issues when
+    expected.
+
+    """
+    default = 2
+    input_val = default if use_default else default + 1
+    expected_output = input_val + 5
+
+    @utils._deprecate_kwarg('b', 'a', '1.0')
+    def f(b=default, c=1):
+        return b + 5
+
+    # using non-deprecated kwarg works fine
+    assert f(input_val) == expected_output
+    assert f(b=input_val) == expected_output
+    assert f(b=input_val, c=2) == expected_output
+
+    with pytest.warns(
+        DeprecationWarning,
+        match='`a` is deprecated and will be removed in version 1.0; use `b` instead'
+    ):
+        assert f(a=input_val) == expected_output
+
+    with pytest.raises(
+        ValueError, match='both `b` and `a` cannot be specified; use `b`'
+    ):
+        f(a=input_val, b=input_val)
+
+    with pytest.raises(
+        ValueError, match='both `b` and `a` cannot be specified; use `b`'
+    ):
+        f(input_val, a=input_val)

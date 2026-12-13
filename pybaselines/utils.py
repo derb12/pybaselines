@@ -6,6 +6,8 @@ Created on March 5, 2021
 
 """
 
+from functools import wraps
+from inspect import signature
 from math import ceil
 import warnings
 
@@ -24,13 +26,6 @@ from ._spline_utils import PSpline, SplineBasis
 from ._validation import (
     _check_array, _check_optional_array, _check_scalar, _get_row_col_values, _yx_arrays
 )
-
-
-# the minimum positive float values such that 1 + _MIN_FLOAT != 1
-# TODO this is mostly used to prevent dividing by 0; is there a better way to do that?
-# especially since it is usually max(value, _MIN_FLOAT) and in some cases value could be
-# < _MIN_FLOAT but still > 0 and useful; think about it
-_MIN_FLOAT = np.finfo(float).eps
 
 
 class ParameterWarning(UserWarning):
@@ -70,7 +65,7 @@ def relative_difference(old, new, norm_order=None):
 
     """
     numerator = np.linalg.norm(new - old, norm_order)
-    denominator = np.maximum(np.linalg.norm(old, norm_order), _MIN_FLOAT)
+    denominator = np.maximum(np.linalg.norm(old, norm_order), np.finfo(float).eps)
     return numerator / denominator
 
 
@@ -1520,6 +1515,68 @@ def _wrss(residual, weights=None):
             resid_sum_sq = np.einsum('ij,ij,ij->', weights, residual, residual)
 
     return resid_sum_sq
+
+
+def _deprecate_kwarg(new_name, old_name, removal_version):
+    """
+    Replaces an old keyword argument with a new one.
+
+    Parameters
+    ----------
+    new_name : str, optional
+        The new keyword name.
+    old_name : str
+        The old keyword name.
+    removal_version : str, optional
+        The version that `old_name` will no longer be accepted.
+
+    Returns
+    -------
+    Callable
+        The wrapped function.
+
+    Raises
+    ------
+    ValueError
+        Raised if both `new_name` and `old_name` are input.
+
+    Warns
+    -----
+    DeprecationWarning
+        Emitted if `old_name` is used.
+
+    Notes
+    -----
+    Assumes that `new_name` took `old_name`'s position within `args`, so just need to
+    check input `kwargs`.
+
+    """
+    def outer(func):
+        func_signature = None  # delay computing the signature until it is actually needed
+
+        @wraps(func)
+        def inner(*args, **kwargs):
+            if old_name not in kwargs:
+                return func(*args, **kwargs)
+
+            nonlocal func_signature
+            if func_signature is None:
+                func_signature = signature(func)
+
+            input_old = kwargs.pop(old_name)
+            if new_name in func_signature.bind(*args, **kwargs).arguments:
+                raise ValueError(
+                    f'both `{new_name}` and `{old_name}` cannot be specified; use `{new_name}` only'
+                )
+            warnings.warn(
+                f'`{old_name}` is deprecated and will be removed in version {removal_version}; '
+                f'use `{new_name}` instead', DeprecationWarning, stacklevel=3
+            )
+            kwargs[new_name] = input_old
+            return func(*args, **kwargs)
+
+        return inner
+    return outer
 
 
 def _create_documentation_plots_1d():

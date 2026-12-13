@@ -5,9 +5,9 @@ from functools import wraps
 import warnings
 
 import numpy as np
-from scipy.special import erf, expit
+from scipy.special import erfcx, expit
 
-from .utils import _MIN_FLOAT, ParameterWarning, gaussian, _wrss
+from .utils import ParameterWarning, gaussian, _wrss
 from ._compat import _np_ge_2
 
 
@@ -246,13 +246,13 @@ def _safe_std_mean(array, **kwargs):
     # std would be 0 for an array with size of 1 and inf if size <= ddof; only
     # internally use ddof=1, so the second condition is already covered
     if array.size < 2:
-        std = _MIN_FLOAT
+        std = np.finfo(float).eps
     else:
         if _np_ge_2():
             kwargs['mean'] = mean
         std = np.std(array, **kwargs)
         if std == 0:
-            std = _MIN_FLOAT
+            std = np.finfo(float).eps
 
     # since mean is computed with keepdims=True for use with np.std, need to get
     # the scalar value back out using flattening and indexing to work for 1D and 2D
@@ -447,7 +447,7 @@ def _aspls_inner(residual, asymmetric_coef=2., alternate_weighting=True):
 
     # ensure alpha is not 0; otherwise, the sparsity of alpha @ penalty
     # can change, which is inefficient, as well as potentially causing numerical issues
-    abs_d = np.maximum(abs(residual), _MIN_FLOAT)
+    abs_d = np.maximum(abs(residual), np.finfo(float).eps)
     alpha_array = abs_d / abs_d.max()
 
     return weights, exit_early, alpha_array
@@ -672,8 +672,8 @@ def _quantile(residual, quantile, eps=None):
     if eps is None:
         eps = (abs(residual).max() * 1e-4)**2
     numerator = np.where(residual > 0, quantile, 1 - quantile)
-    # use max(eps, _MIN_FLOAT) to ensure that eps + 0 > 0
-    denominator = np.sqrt(residual**2 + max(eps, _MIN_FLOAT))  # approximates abs(residual)
+    # approximates abs(residual)
+    denominator = np.sqrt(residual**2 + max(eps, np.finfo(float).eps))
 
     return numerator / denominator
 
@@ -707,7 +707,7 @@ def _brpls(residual, beta):
     """
     # exclude residual == 0 to ensure mean and sigma are both nonzero since both
     # are used within the denominator
-    neg_residual = residual[residual < 0].ravel()  # ravel so x @ x == sum(x**2) for 2D too
+    neg_residual = residual[residual < 0]
     pos_residual = residual[residual > 0]
     if neg_residual.size < 2 or pos_residual.size < 2:
         exit_early = True
@@ -728,24 +728,19 @@ def _brpls(residual, beta):
     # and gaussian distributions, respectively
     mean = np.mean(pos_residual)
     # sigma is the quadratic mean, ie. the root mean square
-    sigma = np.sqrt((neg_residual @ neg_residual) / neg_residual.size)
+    sigma = np.sqrt(_wrss(neg_residual) / neg_residual.size)
 
     inner = (residual / (sigma * np.sqrt(2))) - (sigma / (mean * np.sqrt(2)))
-    multiplier = ((beta * np.sqrt(0.5 * np.pi)) / max(1 - beta, _MIN_FLOAT)) * (sigma / mean)
-    # overflow occurs at 2 * multiplier * exp(max_val**2), where the 2 is from 1 + max(erf(x));
-    # clip to ignore overflow warning since 1 / (1 + inf) == 0, which is fine, but can
-    # also cause nan if erf(x) = -1 and exp(x**2) = inf since 0 * inf = nan
-    max_val = np.sqrt(np.log(np.finfo(residual.dtype).max))
-    max_val -= np.spacing(max_val)  # ensure limit is below max value
+    multiplier = (
+        ((beta * np.sqrt(0.5 * np.pi)) / max(1 - beta, np.finfo(float).eps))
+        * (sigma / mean)
+    )
+    # erfcx(x) == (1 - erf(x)) * exp(x**2), and erf(-x) == -erf(x),
+    # so (1 + erf(x)) * exp(x**2) == erfcx(-x), with erfcx handling extremes and overflow
+    # better; extremes of erfcx for x=(-inf, inf) are [inf, 0], so weights are bounded
+    # to [0, 1] without issues
+    weights = 1 / (1 + multiplier * erfcx(-inner))
 
-    partial = np.exp(np.clip(inner, -max_val, max_val)**2)
-    if multiplier < 0.5:  # no need to worry about multiplication overflow
-        weights = 1 / (1 + multiplier * (1 + erf(inner)) * partial)
-    else:
-        max_val_mult = np.finfo(residual.dtype).max / (2 * multiplier)
-        max_val_mult -= np.spacing(max_val_mult)  # ensure limit is below max value
-
-        weights = 1 / (1 + multiplier * (1 + erf(inner)) * np.clip(partial, None, max_val_mult))
     return weights, exit_early
 
 
@@ -814,7 +809,7 @@ def _lsrpls(residual, iteration, alternate_weighting=False):
     # at low iterations to a step curve at higher iterations (figure 1 in the paper); setting
     # the maximum iteration to 100 still achieves this purpose while avoiding unnecessary
     # overflow for high iterations
-    inner = (10**(min(iteration, 100)) / std) * (residual - (2 * std - mean))
+    inner = (10.**(min(iteration, 100)) / std) * (residual - (2 * std - mean))
     weights = 0.5 * (1 - (inner / (1 + np.abs(inner))))
     return weights, exit_early
 
@@ -881,7 +876,7 @@ def _em(residual, sigma, fraction_noise, fraction_positive, symmetric):
             0
         )
         total_pdf += negative_pdf
-    posterior_prob_noise = noise_pdf / np.maximum(total_pdf, _MIN_FLOAT)
+    posterior_prob_noise = noise_pdf / np.maximum(total_pdf, np.finfo(float).eps)
 
     # maximization part of expectation-maximization -> update sigma and
     # fractions of each pdf

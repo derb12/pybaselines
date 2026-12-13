@@ -21,6 +21,7 @@ Polynomial Algorithms
    Baseline.poly
    Baseline.modpoly
    Baseline.imodpoly
+   Baseline.robust_poly
    Baseline.penalized_poly
    Baseline.loess
    Baseline.quant_reg

@@ -13,7 +13,7 @@ from scipy.linalg import (
     cholesky, cho_solve, eig_banded, eigh_tridiagonal, lu_factor, lu_solve, solve
 )
 from scipy.sparse import issparse, kron
-from scipy.sparse.linalg import factorized, spsolve
+from scipy.sparse.linalg import splu, spsolve
 
 from .._banded_utils import diff_penalty_diagonals, diff_penalty_matrix, difference_matrix
 from .._compat import identity
@@ -319,7 +319,12 @@ class PenalizedSystem2D:
 
         """
         if issparse(lhs):
-            output = spsolve(lhs, rhs)
+            if self.symmetric:
+                output = self.factorized_solve(self.factorize(lhs), rhs)
+            else:
+                # faster to directly use spsolve instead of factorizing then solving for
+                # non-symmetric
+                output = spsolve(lhs, rhs)
         else:
             assume_a = 'pos' if self.symmetric else 'gen'
             # set lower=True since it's consistently used elsewhere
@@ -373,9 +378,27 @@ class PenalizedSystem2D:
         factorization : Callable or tuple[np.ndarray, bool] or tuple[np.ndarray, np.ndarray]
             The factorization of `lhs`.
 
+        References
+        ----------
+        https://portal.nersc.gov/project/sparse/superlu/superlu_ug.pdf
+
         """
         if issparse(lhs):
-            factorization = factorized(lhs.tocsc())
+            # SuperLU's symmetric mode technically only denotes that the sparsity pattern is
+            # symmetric, not the actual matrix, so could be relevant even for aspls and drpls;
+            # however, aspls and drpls with eta ~ 1 can be highly affected by the diagonal
+            # pivot threshold -> factorize much slower with diag_pivot_thresh >~ 0.1 or have
+            # significantly higher error with diag_pivot_thresh ~< 0.001, so better to just use
+            # default permutation for non-symmetric matrices
+            if self.symmetric:
+                # options from https://portal.nersc.gov/project/sparse/superlu/faq.html#sym-problem
+                splu_options = {
+                    'diag_pivot_thresh': 0.01, 'permc_spec': 'MMD_AT_PLUS_A',
+                    'options': {'SymmetricMode': True}
+                }
+            else:
+                splu_options = {}
+            factorization = splu(lhs.tocsc(), **splu_options).solve
         else:
             if self.symmetric:
                 # note: cholesky is a little slower than scipy.linalg.cho_factor since it fills

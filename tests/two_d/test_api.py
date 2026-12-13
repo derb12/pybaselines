@@ -114,6 +114,7 @@ class TestBaseline2D:
         cls.algorithm = None
 
     @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.filterwarnings('ignore:"poly" is deprecated')
     @pytest.mark.parametrize('method_and_class', _ALL_CLASSES_AND_METHODS)
     def test_all_methods(self, method_and_class):

@@ -167,7 +167,7 @@ pybaselines's documentation. For examples of their usage, refer to the `examples
     bkg_2, params_2 = baseline_fitter.asls(y, lam=1e7, p=0.02)
     bkg_3, params_3 = baseline_fitter.mor(y, half_window=30)
     bkg_4, params_4 = baseline_fitter.snip(
-        y, max_half_window=40, decreasing=True, smooth_half_window=3
+        y, half_window=40, decreasing=True, smooth_half_window=3
     )
 
     plt.plot(x, y, label='raw data', lw=1.5)

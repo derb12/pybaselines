@@ -103,6 +103,7 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
     supports_mask = True
 
     @ensure_deprecation(1, 5)  # remove the warnings filter after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.filterwarnings('ignore:"pspline_mpls" is deprecated')
     @pytest.mark.parametrize(
         'method',
@@ -111,7 +112,8 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
             'derpsalsa', 'mpspline', 'mixture_model', 'irsqr', 'fabc', 'pspline_asls',
             'pspline_iasls', 'pspline_airpls', 'pspline_arpls', 'pspline_drpls',
             'pspline_iarpls', 'pspline_aspls', 'pspline_psalsa', 'pspline_derpsalsa',
-            'brpls', 'pspline_brpls', 'pspline_mpls', 'lsrpls', 'pspline_lsrpls'
+            'brpls', 'pspline_brpls', 'pspline_mpls', 'lsrpls', 'pspline_lsrpls',
+            'modpoly', 'imodpoly', 'robust_poly', 'penalized_poly',
         )
     )
     def test_all_methods(self, method):
@@ -215,6 +217,8 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Ensures arrays are correctly sorted within the function."""
         super().test_input_weights(side=side)
 
+    @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.parametrize(
         'method',
         (
@@ -223,7 +227,7 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
             'derpsalsa', 'mpspline', 'mixture_model', 'irsqr', 'dietrich', 'cwt_br', 'fabc',
             'pspline_asls', 'pspline_iasls', 'pspline_airpls', 'pspline_arpls', 'pspline_drpls',
             'pspline_iarpls', 'pspline_aspls', 'pspline_psalsa', 'pspline_derpsalsa', 'rubberband',
-            'beads', 'jbcd',
+            'beads', 'jbcd', 'robust_poly',
         )
     )
     def test_all_methods(self, method):
@@ -666,7 +670,14 @@ class TestAdaptiveMinMax(OptimizersTester, InputWeightsMixin):
     weight_keys = ()
     supports_mask = True
 
-    @pytest.mark.parametrize('method', ('modpoly', 'imodpoly'))
+    @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
+    @pytest.mark.parametrize(
+        'method', (
+            'modpoly', 'imodpoly', 'robust_poly', 'goldindec', 'quant_reg',
+            'penalized_poly'
+        )
+    )
     def test_methods(self, method):
         """Ensures all available methods work."""
         self.class_func(self.y, method=method)
@@ -789,12 +800,15 @@ class TestCustomBC(OptimizersTester):
     checked_method_keys = ('weights', 'tol_history', 'result', 'success')
     required_kwargs = {'sampling': 5}
 
+    @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.parametrize(
         'method',
         (
-            'modpoly', 'imodpoly', 'penalized_poly', 'loess', 'asls', 'airpls', 'arpls',
+            'modpoly', 'imodpoly', 'robust_poly', 'loess', 'asls', 'airpls', 'arpls',
             'mpls', 'mor', 'imor', 'mixture_model', 'irsqr', 'corner_cutting', 'pspline_asls',
-            'pspline_airpls', 'noise_median', 'snip', 'dietrich', 'std_distribution', 'fabc'
+            'pspline_airpls', 'noise_median', 'snip', 'dietrich', 'std_distribution', 'fabc',
+            'penalized_poly',
         )
     )
     def test_methods(self, method):
@@ -811,20 +825,54 @@ class TestCustomBC(OptimizersTester):
         """Ensures arrays are correctly sorted within the function."""
         super().test_x_ordering(assertion_kwargs={'rtol': 1e-6})
 
-    @pytest.mark.parametrize('lam', (None, 1))
-    def test_output_smoothing(self, lam):
+    @pytest.mark.parametrize('lam_smooth', (None, 0, 1))
+    def test_output_smoothing(self, lam_smooth):
         """Ensures the smoothing is done properly if specified."""
         diff_order = 2
-        output, params = self.class_func(self.y, method='asls', lam=lam, diff_order=diff_order)
+        output, params = self.class_func(
+            self.y, method='asls', lam_smooth=lam_smooth, diff_order=diff_order
+        )
 
         truncated_baseline = Baseline(params['x_fit']).asls(params['y_fit'])[0]
         expected_baseline = np.interp(self.x, params['x_fit'], truncated_baseline)
-        if lam is not None:
+        if lam_smooth is not None and lam_smooth > 0:
             expected_baseline = utils.whittaker_smooth(
-                expected_baseline, lam=lam, diff_order=diff_order
+                expected_baseline, lam=lam_smooth, diff_order=diff_order
             )
 
         assert_allclose(output, expected_baseline, rtol=1e-8, atol=1e-8)
+
+    @ensure_deprecation(1, 5)
+    @pytest.mark.parametrize('input_old', (True, False))
+    @pytest.mark.parametrize('input_new', (True, False))
+    # default is None, so should raise if both are input even if input_new is the default
+    @pytest.mark.parametrize('input_value', (None, 1))
+    def test_lam_deprecation(self, input_old, input_new, input_value):
+        """Ensures 'lam_smooth' replaces 'lam' and proper warnings or exceptions are raised."""
+        if input_old:
+            if input_new:
+                context = pytest.raises(
+                    ValueError,
+                    match='both `lam_smooth` and `lam` cannot be specified; use `lam_smooth`'
+                )
+            else:
+                context = pytest.warns(
+                    DeprecationWarning,
+                    match=(
+                        '`lam` is deprecated and will be removed in version 1.5.0; use '
+                        '`lam_smooth` instead'
+                    )
+                )
+        else:
+            context = nullcontext()
+
+        kwargs = {}
+        if input_old:
+            kwargs['lam'] = input_value
+        if input_new:
+            kwargs['lam_smooth'] = input_value
+        with context:
+            self.class_func(self.y, **kwargs)
 
     @pytest.mark.parametrize('roi_and_samplings', (
         [((None, None),), 5],

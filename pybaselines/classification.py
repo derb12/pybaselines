@@ -60,7 +60,7 @@ from ._validation import _check_scalar, _check_scalar_variable
 from ._weighting import _safe_std_mean
 from .results import WhittakerResult
 from .utils import (
-    _MIN_FLOAT, ParameterWarning, _convert_coef, _interp_inplace, gaussian, estimate_window,
+    ParameterWarning, _convert_coef, _deprecate_kwarg, _interp_inplace, gaussian, estimate_window,
     pad_edges, relative_difference
 )
 
@@ -280,6 +280,10 @@ class _Classification(_Algorithm):
         params = {'mask': mask}
         baseline = rough_baseline
         if max_iter > 0:
+            # note: Step 2 in the reference discusses Savitzky-Golay filtering, but I think
+            # it's in the context of calculating the coefficients for the global polynomial
+            # fit, since it says the coefficients converge; if it were doing filtering, the
+            # filter coefficients wouldn't change -> why not just do a single weighted fit then??
             *_, pseudo_inverse = self._setup_polynomial(
                 y, poly_order=poly_order, calc_vander=True, calc_pinv=True
             )
@@ -288,8 +292,11 @@ class _Classification(_Algorithm):
             if max_iter > 1:
                 tol_history = np.empty(max_iter - 1)
                 success = False
+                peaks = np.logical_not(mask)
                 for i in range(max_iter - 1):
-                    rough_baseline[mask] = baseline[mask]
+                    # peak regions are replaced with the previous polynomial
+                    # fit (Fig. 3 in reference)
+                    rough_baseline[peaks] = baseline[peaks]
                     coef = pseudo_inverse @ rough_baseline
                     baseline = self._polynomial.vandermonde @ coef
                     calc_difference = relative_difference(old_coef, coef)
@@ -665,7 +672,7 @@ class _Classification(_Algorithm):
             # but otherwise the Shannon entropy vs wavelet scale curve does not look like
             # Figure 2 in the reference; masking out non-positive values also gives an
             # incorrect entropy curve
-            shannon_entropy = -np.sum(inner * np.log(inner + _MIN_FLOAT), 0)
+            shannon_entropy = -np.sum(inner * np.log(inner + np.finfo(float).eps), 0)
             if shannon_current < shannon_old and shannon_entropy > shannon_current:
                 break
             shannon_old = shannon_current
@@ -862,8 +869,9 @@ class _Classification(_Algorithm):
 
         return baseline, params
 
+    @_deprecate_kwarg(new_name='sections', old_name='segments', removal_version='1.5.0')
     @_Algorithm._handle_io(sort_keys=('mask',), require_unique=True)
-    def rubberband(self, data, segments=1, lam=None, diff_order=2, weights=None,
+    def rubberband(self, data, sections=1, lam=None, diff_order=2, weights=None,
                    smooth_half_window=None, pad_kwargs=None, **kwargs):
         """
         Identifies baseline points by fitting a convex hull to the bottom of the data.
@@ -872,13 +880,18 @@ class _Classification(_Algorithm):
         ----------
         data : array-like, shape (N,)
             The y-values of the measured data, with N data points.
-        segments : int or Sequence[int, ...], optional
+        sections : int or Sequence[int, ...], optional
             Used to fit multiple convex hulls to the data to negate the effects of
             concave data. If the input is an integer, it sets the number of equally sized
-            segments the data will be split into. If the input is a sequence, each integer
-            in the sequence will be the index that splits two segments, which allows
-            constructing unequally sized segments. Default is 1, which fits a single convex
+            sections the data will be split into. If the input is a sequence, each integer
+            in the sequence will be the index that splits two sections, which allows
+            constructing unequally sized sections. Default is 1, which fits a single convex
             hull to the data.
+
+            .. versionchanged:: 1.3.0
+                `sections` was previously named `segments`. Inputting `segments` is
+                deprecated and will no longer be allowed in version 1.5.
+
         lam : float or None, optional
             The smoothing parameter for interpolating the baseline points using
             Whittaker smoothing. Set to 0 or None to use linear interpolation instead.
@@ -927,8 +940,13 @@ class _Classification(_Algorithm):
         ValueError
             Raised if the number of segments is less than 1 or too large to allow interpolation.
 
+        Warns
+        -----
+        DeprecationWarning
+            Emitted if the keyword argument `segments` is used instead of `sections`.
+
         """
-        sections, scalar_sections = _check_scalar(segments, None, coerce_0d=False, dtype=np.intp)
+        sections, scalar_sections = _check_scalar(sections, None, coerce_0d=False, dtype=np.intp)
         if scalar_sections and (sections < 1 or self._size / sections < 3):
             raise ValueError(
                 f'There must be between 1 and {self._size // 3} segments for the rubberband fit'
@@ -2018,7 +2036,7 @@ def fabc(data, lam=1e6, scale=None, num_std=3.0, diff_order=2, min_length=2, wei
 
 
 @_classification_wrapper
-def rubberband(data, x_data=None, segments=1, lam=None, diff_order=2, weights=None,
+def rubberband(data, x_data=None, sections=1, lam=None, diff_order=2, weights=None,
                smooth_half_window=None, pad_kwargs=None, **kwargs):
     """
     Identifies baseline points by fitting a convex hull to the bottom of the data.
@@ -2030,7 +2048,7 @@ def rubberband(data, x_data=None, segments=1, lam=None, diff_order=2, weights=No
     x_data : array-like, shape (N,), optional
         The x-values of the measured data. Default is None, which will create an
         array from -1 to 1 with N points.
-    segments : int or array-like[int], optional
+    sections : int or array-like[int], optional
         Used to fit multiple convex hulls to the data to negate the effects of
         concave data. If the input is an integer, it sets the number of equally sized
         segments the data will be split into. If the input is an array-like, each integer

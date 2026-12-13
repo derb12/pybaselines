@@ -80,7 +80,7 @@ fit_baseline, params = baseline_fitter.custom_bc(
     regions=([crossover_index, None],),
     sampling=15,
     method_kwargs={'lam': lam_flexible},
-    lam=1e1
+    lam_smooth=1e1
 )
 
 plt.figure()
