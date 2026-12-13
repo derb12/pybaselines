@@ -54,11 +54,14 @@ without masking.
    :include-source: False
    :show-source-link: True
 
+    import warnings
+
     import numpy as np
     import matplotlib.pyplot as plt
     from pybaselines.utils import gaussian2d
     from pybaselines import Baseline2D
 
+    warnings.filterwarnings('ignore', message='"poly" is deprecated')
 
     def create_data():
         x = np.linspace(-20, 20, 80)

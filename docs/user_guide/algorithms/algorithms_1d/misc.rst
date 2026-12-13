@@ -28,10 +28,14 @@ with user interfaces and is not encouraged otherwise.
    :include-source: False
    :show-source-link: True
 
+    import warnings
+
     import numpy as np
     import matplotlib.pyplot as plt
     from pybaselines.utils import gaussian
     from pybaselines import Baseline
+
+    warnings.filterwarnings('ignore', message='"interp_pts" is deprecated')
 
     x = np.linspace(1, 1000, 500)
     signal = (

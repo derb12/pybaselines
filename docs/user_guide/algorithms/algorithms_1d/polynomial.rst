@@ -77,12 +77,9 @@ a polynomial that spans the entirety of the original dataset.
     y_masked = y[non_peaks]
 
     # fit only the masked x and y
-    _, params = Baseline(x_masked).poly(y_masked, poly_order=3, return_coef=True)
+    _, params = Baseline(x_masked).modpoly(y_masked, poly_order=3, return_coef=True)
     # recreate the polynomial using numpy and the full x-data
     baseline = np.polynomial.Polynomial(params['coef'])(x)
-
-    # Alternatively, just use numpy:
-    # baseline = np.polynomial.Polynomial.fit(x_masked, y_masked, 3)(x)
 
     plt.plot(x, y, label='data')
     plt.plot(x_masked, y_masked, label='non-peak regions')
@@ -102,10 +99,7 @@ fitting function with values equal to 0 in peak regions and 1 in baseline region
     # weights are 1 for non-peak regions, otherwise 0
     weights = np.where(non_peaks, 1., 0.)
     # directly create baseline by inputting weights
-    baseline_2 = Baseline(x).poly(y, poly_order=3, weights=weights)[0]
-
-    # Alternatively, just use numpy:
-    # baseline_2 = np.polynomial.Polynomial.fit(x, y, 3, w=weights)(x)
+    baseline_2 = Baseline(x).modpoly(y, poly_order=3, weights=weights)[0]
 
     plt.plot(x, y, label='data')
     plt.plot(x_masked, y_masked, label='non-peak regions')
@@ -114,8 +108,8 @@ fitting function with values equal to 0 in peak regions and 1 in baseline region
     plt.show()
 
 
-As seen above, both ways produce the same resulting baseline, but the second way
-(setting weights) is much easier and faster since the baseline is directly calculated.
+As seen above, both ways produce nearly the same resulting baseline, but the second way
+(setting weights) is much simpler since the baseline is directly calculated.
 
 The only algorithm in pybaselines that requires using selective masking is
 :meth:`~.Baseline.poly`, which is normal polynomial least-squares fitting as described
@@ -196,10 +190,13 @@ without masking.
    :include-source: False
    :show-source-link: True
 
+    import warnings
+
     import numpy as np
     import matplotlib.pyplot as plt
     from pybaselines import Baseline, utils
 
+    warnings.filterwarnings('ignore', message='"poly" is deprecated')
 
     x, data, axes = utils._create_documentation_plots_1d()
     baseline_fitter = Baseline(x)

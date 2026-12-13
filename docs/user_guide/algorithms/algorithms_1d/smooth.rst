@@ -76,7 +76,8 @@ kernel. Note that this method does not perform well for tightly-grouped peaks.
             half_window = 60
             smooth_half_window = 20
         baseline, params = baseline_fitter.noise_median(
-            y, half_window, smooth_half_window=smooth_half_window, extrapolate_window=20
+            y, half_window, smooth_half_window=smooth_half_window,
+            pad_kwargs={'extrapolate_window': 20}
         )
         ax.plot(baseline, 'g--')
 
@@ -103,7 +104,9 @@ index-based width of the largest peak or feature.
             half_window = 28
         else:
             half_window = 17
-        baseline, params = baseline_fitter.snip(y, half_window, extrapolate_window=20)
+        baseline, params = baseline_fitter.snip(
+            y, half_window, pad_kwargs={'extrapolate_window': 20}
+        )
         ax.plot(baseline, 'g--')
 
 
@@ -126,7 +129,8 @@ data. The baselines when using decreasing window size and smoothing is shown bel
         else:
             half_window = 17
         baseline, params = baseline_fitter.snip(
-            y, half_window, decreasing=True, smooth_half_window=3, extrapolate_window=20
+            y, half_window, decreasing=True, smooth_half_window=3,
+            pad_kwargs={'extrapolate_window': 20}
         )
         ax.plot(baseline, 'g--')
 
@@ -152,7 +156,8 @@ incrementally increased to smooth peaks until convergence is reached.
             smooth_half_window = 11
         else:
             smooth_half_window = 5
-        baseline, params = baseline_fitter.swima(y, smooth_half_window=smooth_half_window, extrapolate_window=20
+        baseline, params = baseline_fitter.swima(y, smooth_half_window=smooth_half_window,
+        pad_kwargs={'extrapolate_window': 20}
         )
         ax.plot(baseline, 'g--')
 
@@ -176,7 +181,9 @@ Savitzky-Golay filter until the exit criteria is reached.
             half_window = 150
         else:
             half_window = 50
-        baseline, params = baseline_fitter.ipsa(y, half_window, extrapolate_window=20)
+        baseline, params = baseline_fitter.ipsa(
+            y, half_window, pad_kwargs={'extrapolate_window': 20}
+        )
         ax.plot(baseline, 'g--')
 
 
@@ -207,7 +214,8 @@ their starting areas.
             width_scale = 0.12
             half_window = 30
         baseline, params = baseline_fitter.ria(
-            y, half_window=half_window, width_scale=width_scale, extrapolate_window=20
+            y, half_window=half_window, width_scale=width_scale,
+            pad_kwargs={'extrapolate_window': 20}
         )
         ax.plot(baseline, 'g--')
 

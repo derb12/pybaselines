@@ -85,9 +85,12 @@ residual belonging to the noise's normal distribution.
    :include-source: False
    :show-source-link: True
 
+    import warnings
+
     import numpy as np
     from pybaselines import Baseline, utils
 
+    warnings.filterwarnings('ignore', message='"pspline_mpls" is deprecated')
 
     x, data, axes = utils._create_documentation_plots_1d()
     baseline_fitter = Baseline(x)

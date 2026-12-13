@@ -93,8 +93,12 @@ meaning ``strict_mask`` does not need to be set to ``False`` to use masking with
 
     import inspect
     from pathlib import Path
+    import warnings
 
     from pybaselines import Baseline, Baseline2D, utils
+
+    warnings.filterwarnings('ignore', message='"poly" is deprecated')
+    warnings.filterwarnings('ignore', message='"penalized_poly" is deprecated')
 
     def make_support_table(baseline_class: Baseline | Baseline2D):
         methods = []
