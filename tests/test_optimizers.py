@@ -103,6 +103,7 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
     supports_mask = True
 
     @ensure_deprecation(1, 5)  # remove the warnings filter after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.filterwarnings('ignore:"pspline_mpls" is deprecated')
     @pytest.mark.parametrize(
         'method',
@@ -111,7 +112,8 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
             'derpsalsa', 'mpspline', 'mixture_model', 'irsqr', 'fabc', 'pspline_asls',
             'pspline_iasls', 'pspline_airpls', 'pspline_arpls', 'pspline_drpls',
             'pspline_iarpls', 'pspline_aspls', 'pspline_psalsa', 'pspline_derpsalsa',
-            'brpls', 'pspline_brpls', 'pspline_mpls', 'lsrpls', 'pspline_lsrpls'
+            'brpls', 'pspline_brpls', 'pspline_mpls', 'lsrpls', 'pspline_lsrpls',
+            'modpoly', 'imodpoly', 'robust_poly', 'penalized_poly',
         )
     )
     def test_all_methods(self, method):
@@ -668,7 +670,14 @@ class TestAdaptiveMinMax(OptimizersTester, InputWeightsMixin):
     weight_keys = ()
     supports_mask = True
 
-    @pytest.mark.parametrize('method', ('modpoly', 'imodpoly'))
+    @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
+    @pytest.mark.parametrize(
+        'method', (
+            'modpoly', 'imodpoly', 'robust_poly', 'goldindec', 'quant_reg',
+            'penalized_poly'
+        )
+    )
     def test_methods(self, method):
         """Ensures all available methods work."""
         self.class_func(self.y, method=method)
