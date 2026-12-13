@@ -17,7 +17,7 @@ from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._compat import jit
 from ._validation import _check_half_window, _check_scalar
 from .utils import (
-    ParameterWarning, _get_edges, gaussian, gaussian_kernel, estimate_window,
+    ParameterWarning, _deprecate_kwarg, _get_edges, gaussian, gaussian_kernel, estimate_window,
     pad_edges, padded_convolve, relative_difference
 )
 
@@ -106,8 +106,9 @@ class _Smooth(_Algorithm):
         baseline = padded_convolve(median, gaussian_kernel(smooth_window, sigma))
         return baseline[half_window:-half_window], {}
 
+    @_deprecate_kwarg(new_name='half_window', old_name='max_half_window', removal_version='1.5.0')
     @_Algorithm._handle_io
-    def snip(self, data, max_half_window=None, decreasing=False, smooth_half_window=None,
+    def snip(self, data, half_window=None, decreasing=False, smooth_half_window=None,
              filter_order=2, pad_kwargs=None, **kwargs):
         """
         Statistics-sensitive Non-linear Iterative Peak-clipping (SNIP).
@@ -116,18 +117,23 @@ class _Smooth(_Algorithm):
         ----------
         data : array-like, shape (N,)
             The y-values of the measured data, with N data points.
-        max_half_window : int or tuple[int, int], optional
+        half_window : int or tuple[int, int], optional
             The maximum number of iterations. Should be set such that
-            `max_half_window` is approximately ``(w - 1) / 2``, where ``w`` is the index-based
-            width of a feature or peak. `max_half_window` can also be a tuple of
+            `half_window` is approximately ``(w - 1) / 2``, where ``w`` is the index-based
+            width of a feature or peak. `half_window` can also be a tuple of
             two integers for asymmetric peaks, with the first item corresponding to
-            the `max_half_window` of the peak's left edge, and the second item
+            the `half_window` of the peak's left edge, and the second item
             for the peak's right edge [3]_. Default is None, which will use the output
             from :func:`.estimate_window`, which is an okay starting value.
+
+            .. versionchanged:: 1.3.0
+                `half_window` was previously named `max_half_window`. Inputting
+                `max_half_window` is deprecated and will no longer be allowed in version 1.5.
+
         decreasing : bool, optional
             If False (default), will iterate through window sizes from 1 to
-            `max_half_window`. If True, will reverse the order and iterate from
-            `max_half_window` to 1, which reduces ripples in the baseline.
+            `half_window`. If True, will reverse the order and iterate from
+            `half_window` to 1, which reduces ripples in the baseline.
         smooth_half_window : int, optional
             The half window to use for smoothing the data. If `smooth_half_window`
             is greater than 0, will perform a moving average smooth on the data for
@@ -162,7 +168,9 @@ class _Smooth(_Algorithm):
         Warns
         -----
         UserWarning
-            Raised if max_half_window is greater than ``(len(data) - 1) // 2``.
+            Raised if `half_window` is greater than ``(len(data) - 1) // 2``.
+        DeprecationWarning
+            Emitted if the keyword argument `max_half_window` is used instead of `half_window`.
 
         Notes
         -----
@@ -203,20 +211,20 @@ class _Smooth(_Algorithm):
         >>> x, y = utils.make_data(noise_std=0.2)
         >>> baseline_fitter = Baseline(x)
 
-        `max_half_window` controls the width of peaks that are removed by snip.
+        `half_window` controls the width of peaks that are removed by snip.
 
-        >>> fit_1, params_1 = baseline_fitter.snip(y, max_half_window=10)
-        >>> fit_2, params_2 = baseline_fitter.snip(y, max_half_window=25)
+        >>> fit_1, params_1 = baseline_fitter.snip(y, half_window=10)
+        >>> fit_2, params_2 = baseline_fitter.snip(y, half_window=25)
         >>> plt.plot(x, y)
-        >>> plt.plot(x, fit_1, label='max_half_window=10')
-        >>> plt.plot(x, fit_2, label='max_half_window=25')
+        >>> plt.plot(x, fit_1, label='half_window=10')
+        >>> plt.plot(x, fit_2, label='half_window=25')
         >>> plt.legend()
         >>> plt.show()
 
         Using ``decreasing=True`` will reduce the small ripples to produce a smoother
         overall baseline.
 
-        >>> fit_3, params_3 = baseline_fitter.snip(y, max_half_window=25, decreasing=True)
+        >>> fit_3, params_3 = baseline_fitter.snip(y, half_window=25, decreasing=True)
         >>> plt.plot(x, y)
         >>> plt.plot(x, fit_2, label='decreasing=False')
         >>> plt.plot(x, fit_3, label='decreasing=True')
@@ -228,7 +236,7 @@ class _Smooth(_Algorithm):
         enough for the calculated baseline to fit through noise rather than under it.
 
         >>> fit_4, params_4 = baseline_fitter.snip(
-        ...     y, max_half_window=25, decreasing=True, smooth_half_window=2
+        ...     y, half_window=25, decreasing=True, smooth_half_window=2
         ... )
         >>> plt.plot(x, y)
         >>> plt.plot(x, fit_4)
@@ -238,13 +246,13 @@ class _Smooth(_Algorithm):
         if filter_order not in {2, 4, 6, 8}:
             raise ValueError('filter_order must be 2, 4, 6, or 8')
 
-        if max_half_window is None:
-            max_half_window = estimate_window(data)
-        half_windows = _check_half_window(max_half_window, two_d=True)
+        if half_window is None:
+            half_window = estimate_window(data)
+        half_windows = _check_half_window(half_window, two_d=True)
         for i, half_window in enumerate(half_windows):
             if half_window > (self._size - 1) // 2:
                 warnings.warn(
-                    'max_half_window values greater than (len(data) - 1) / 2 have no effect.',
+                    'half_window values greater than (len(data) - 1) / 2 have no effect.',
                     ParameterWarning, stacklevel=2
                 )
                 half_windows[i] = (self._size - 1) // 2
@@ -330,8 +338,9 @@ class _Smooth(_Algorithm):
 
         return baseline[max_of_half_windows:-max_of_half_windows], {}
 
+    @_deprecate_kwarg(new_name='half_window', old_name='max_half_window', removal_version='1.5.0')
     @_Algorithm._handle_io
-    def swima(self, data, min_half_window=3, max_half_window=None, smooth_half_window=None,
+    def swima(self, data, min_half_window=3, half_window=None, smooth_half_window=None,
               pad_kwargs=None, **kwargs):
         """
         Small-window moving average (SWiMA) baseline.
@@ -345,9 +354,14 @@ class _Smooth(_Algorithm):
         min_half_window : int, optional
             The minimum half window value that must be reached before the exit criteria
             is considered. Can be increased to reduce the calculation time. Default is 3.
-        max_half_window : int, optional
+        half_window : int, optional
             The maximum number of iterations. Default is None, which will use
-            (N - 1) / 2. Typically does not need to be specified.
+            ``(N - 1) / 2``. Typically does not need to be specified.
+
+            .. versionchanged:: 1.3.0
+                `half_window` was previously named `max_half_window`. Inputting
+                `max_half_window` is deprecated and will no longer be allowed in version 1.5.
+
         smooth_half_window : int, optional
             The half window to use for smoothing the input data with a moving average.
             Default is None, which will use N / 50. Use a value of 0 or less to not
@@ -377,7 +391,12 @@ class _Smooth(_Algorithm):
                 exit criteria was initially reached, otherwise has a length of 2.
                 Each convergence status is True if the main exit criteria was
                 reached, False if the second exit criteria was reached, and None
-                if `max_half_window` is reached before either exit criteria.
+                if `half_window` is reached before either exit criteria.
+
+        Warns
+        -----
+        DeprecationWarning
+            Emitted if the keyword argument `max_half_window` is used instead of `half_window`.
 
         Notes
         -----
@@ -392,7 +411,7 @@ class _Smooth(_Algorithm):
         better to set a `min_half_window` that is smaller than expected to not miss the
         exit criteria.
 
-        If the main exit criteria is not reached on the initial fit, a gaussian baseline
+        If the main exit criteria is not reached on the initial fit, a Gaussian baseline
         (which is well handled by this algorithm) is added to the data, and it is re-fit.
 
         References
@@ -402,14 +421,14 @@ class _Smooth(_Algorithm):
         66(7), 757-764.
 
         """
-        if max_half_window is None:
-            max_half_window = (self._size - 1) // 2
+        if half_window is None:
+            half_window = (self._size - 1) // 2
         min_half_window = _check_half_window(min_half_window, allow_zero=True)
-        y = self._setup_smooth(data, max_half_window, pad_kwargs=pad_kwargs, **kwargs)[0]
-        len_y = self._size + 2 * max_half_window  # includes padding of max_half_window at each side
-        data_slice = slice(max_half_window, -max_half_window)
+        y = self._setup_smooth(data, half_window, pad_kwargs=pad_kwargs, **kwargs)[0]
+        len_y = self._size + 2 * half_window  # includes padding of half_window at each side
+        data_slice = slice(half_window, -half_window)
         if smooth_half_window is None:
-            smooth_half_window = max(1, (len_y - 2 * max_half_window) // 50)
+            smooth_half_window = max(1, (len_y - 2 * half_window) // 50)
         if smooth_half_window > 0:
             y = uniform_filter1d(y, 2 * _check_half_window(smooth_half_window) + 1)
 
@@ -417,7 +436,7 @@ class _Smooth(_Algorithm):
             y, None, poly_order=3, calc_vander=True, calc_pinv=True
         )
         baseline, converged, half_window = _swima_loop(
-            y, self._polynomial.vandermonde, pseudo_inverse, data_slice, max_half_window,
+            y, self._polynomial.vandermonde, pseudo_inverse, data_slice, half_window,
             min_half_window
         )
         converges = [converged]
@@ -429,7 +448,7 @@ class _Smooth(_Algorithm):
             )
             baseline_2, converged, half_window = _swima_loop(
                 residual + gaussian_bkg, self._polynomial.vandermonde, pseudo_inverse, data_slice,
-                max_half_window, 3
+                half_window, 3
             )
             baseline += baseline_2 - gaussian_bkg
             converges.append(converged)
@@ -880,7 +899,7 @@ def noise_median(data, half_window=None, smooth_half_window=None, sigma=None, x_
 
 
 @_smooth_wrapper
-def snip(data, max_half_window=None, decreasing=False, smooth_half_window=None,
+def snip(data, half_window=None, decreasing=False, smooth_half_window=None,
          filter_order=2, x_data=None, pad_kwargs=None, **kwargs):
     """
     Statistics-sensitive Non-linear Iterative Peak-clipping (SNIP).
@@ -889,7 +908,7 @@ def snip(data, max_half_window=None, decreasing=False, smooth_half_window=None,
     ----------
     data : array-like, shape (N,)
         The y-values of the measured data, with N data points.
-    max_half_window : int or Sequence[int, int], optional
+    half_window : int or Sequence[int, int], optional
         The maximum number of iterations. Should be set such that
         `max_half_window` is approximately ``(w-1)/2``, where ``w`` is the index-based
         width of a feature or peak. `max_half_window` can also be a sequence of
@@ -984,10 +1003,10 @@ def _swima_loop(y, vander, pseudo_inverse, data_slice, max_half_window, min_half
     y : numpy.ndarray, shape (N + 2 * max_half_window,)
         The array of the measured data with N data points padded at each edge with
         `max_half_window` extra data points.
-    vander : numpy.ndarray, shape (N - 1, 4)
+    vander : numpy.ndarray, shape (``N - 1``, 4)
         The Vandermonde matrix for computing the 3rd order polynomial fit of the
         differential of the residual. Used for the alternate exit criteria.
-    pseudo_inverse : numpy.ndarray, shape (4, N - 1)
+    pseudo_inverse : numpy.ndarray, shape (4, ``N - 1``)
         The pseudo-inverse of the Vandermonde matrix for computing the 3rd order
         polynomial fit of the differential of the residual. Used for the alternate
         exit criteria.
@@ -1002,7 +1021,7 @@ def _swima_loop(y, vander, pseudo_inverse, data_slice, max_half_window, min_half
 
     Returns
     -------
-    baseline : numpy.ndarray, shape (N + 2 * max_half_window,)
+    baseline : numpy.ndarray, shape (``N + 2 * max_half_window``,)
         The baseline with the padded edges.
     converged : bool or None
         Whether the main exit criteria was achieved. True if it was, False
@@ -1059,7 +1078,7 @@ def _swima_loop(y, vander, pseudo_inverse, data_slice, max_half_window, min_half
 
 
 @_smooth_wrapper
-def swima(data, min_half_window=3, max_half_window=None, smooth_half_window=None,
+def swima(data, min_half_window=3, half_window=None, smooth_half_window=None,
           x_data=None, pad_kwargs=None, **kwargs):
     """
     Small-window moving average (SWiMA) baseline.
@@ -1073,7 +1092,7 @@ def swima(data, min_half_window=3, max_half_window=None, smooth_half_window=None
     min_half_window : int, optional
         The minimum half window value that must be reached before the exit criteria
         is considered. Can be increased to reduce the calculation time. Default is 3.
-    max_half_window : int, optional
+    half_window : int, optional
         The maximum number of iterations. Default is None, which will use
         (N - 1) / 2. Typically does not need to be specified.
     smooth_half_window : int, optional

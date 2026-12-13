@@ -6,6 +6,7 @@ Created on March 20, 2021
 
 """
 
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -65,7 +66,7 @@ class TestSNIP(SmoothTester):
     """Class for testing snip baseline."""
 
     func_name = 'snip'
-    required_kwargs = {'max_half_window': 15}
+    required_kwargs = {'half_window': 15}
 
     @pytest.mark.parametrize('use_class', (True, False))
     @pytest.mark.parametrize('smooth_hw', (-1, 0, 2))
@@ -76,10 +77,10 @@ class TestSNIP(SmoothTester):
             use_class, smooth_half_window=smooth_hw, decreasing=decreasing
         )
 
-    @pytest.mark.parametrize('max_half_window', (15, [15], [12, 20], (12, 15)))
-    def test_max_half_window_inputs(self, max_half_window):
-        """Tests valid inputs for `max_half_window`."""
-        self.class_func(self.y, max_half_window)
+    @pytest.mark.parametrize('half_window', (15, [15], [12, 20], (12, 15)))
+    def test_half_window_inputs(self, half_window):
+        """Tests valid inputs for `half_window`."""
+        self.class_func(self.y, half_window)
 
     @pytest.mark.parametrize('filter_order', (2, 4, 6, 8))
     def test_filter_orders(self, filter_order):
@@ -91,22 +92,22 @@ class TestSNIP(SmoothTester):
         with pytest.raises(ValueError):
             self.class_func(self.y, 15, filter_order=1)
 
-    @pytest.mark.parametrize('max_half_window', (1000000, [1000000], [1000000, 1000000]))
-    def test_too_large_max_half_window(self, max_half_window):
-        """Ensures a warning emitted when max_half_window is greater than (len(data) - 1) // 2."""
+    @pytest.mark.parametrize('half_window', (1000000, [1000000], [1000000, 1000000]))
+    def test_too_large_half_window(self, half_window):
+        """Ensures a warning emitted when half_window is greater than (len(data) - 1) // 2."""
         with pytest.warns(ParameterWarning):
-            self.class_func(self.y, max_half_window)
+            self.class_func(self.y, half_window)
 
-    @pytest.mark.parametrize('max_half_window', ([10, 20, 30], (5, 10, 15, 20)))
-    def test_too_many_max_half_windows_fails(self, max_half_window):
+    @pytest.mark.parametrize('half_window', ([10, 20, 30], (5, 10, 15, 20)))
+    def test_too_many_half_windows_fails(self, half_window):
         """Ensures an error is raised if max-half-windows has more than two items."""
         with pytest.raises(ValueError):
-            self.class_func(self.y, max_half_window)
+            self.class_func(self.y, half_window)
 
-    @pytest.mark.parametrize('max_half_window', (None, 15))
-    def test_max_half_windows(self, max_half_window):
-        """Tests possible inputs for `max_half_window`."""
-        self.class_func(self.y, max_half_window=max_half_window)
+    @pytest.mark.parametrize('half_window', (None, 15))
+    def test_half_windows(self, half_window):
+        """Tests possible inputs for `half_window`."""
+        self.class_func(self.y, half_window=half_window)
 
     @pytest.mark.parametrize('filter_order', (2, 4, 6, 8))
     @pytest.mark.parametrize('smooth_hw', (0, 1))
@@ -187,7 +188,7 @@ class TestSNIP(SmoothTester):
         # small windows don't affect higher filter orders, so increase accordingly
         actual_hw = half_window + filter_order - 2
         output = self.algorithm_base().snip(
-            y, max_half_window=actual_hw, decreasing=decreasing,
+            y, half_window=actual_hw, decreasing=decreasing,
             smooth_half_window=smooth_hw, filter_order=filter_order, pad_kwargs={'mode': 'edge'}
         )[0]
         expected_output = np.loadtxt(
@@ -197,12 +198,80 @@ class TestSNIP(SmoothTester):
         )
         assert_allclose(output, expected_output[:, half_window - 1], rtol=1e-15, atol=1e-15)
 
+    @ensure_deprecation(1, 5)
+    @pytest.mark.parametrize('input_old', (True, False))
+    @pytest.mark.parametrize('input_new', (True, False))
+    @pytest.mark.parametrize('input_value', (None, 50))
+    def test_max_half_window_deprecation(self, input_old, input_new, input_value):
+        """Ensures 'half_window' replaces 'max_half_window' with proper warnings or exceptions."""
+        if input_old:
+            if input_new:
+                context = pytest.raises(
+                    ValueError,
+                    match=(
+                        'both `half_window` and `max_half_window` cannot be specified; '
+                        'use `half_window`'
+                    )
+                )
+            else:
+                context = pytest.warns(
+                    DeprecationWarning,
+                    match=(
+                        '`max_half_window` is deprecated and will be removed in version 1.5.0; '
+                        'use `half_window` instead'
+                    )
+                )
+        else:
+            context = nullcontext()
+
+        kwargs = {}
+        if input_old:
+            kwargs['max_half_window'] = input_value
+        if input_new:
+            kwargs['half_window'] = input_value
+        with context:
+            self.class_func(self.y, **kwargs)
+
 
 class TestSwima(SmoothTester):
     """Class for testing swima baseline."""
 
     func_name = 'swima'
     checked_keys = ('half_window', 'converged')
+
+    @ensure_deprecation(1, 5)
+    @pytest.mark.parametrize('input_old', (True, False))
+    @pytest.mark.parametrize('input_new', (True, False))
+    @pytest.mark.parametrize('input_value', (None, 50))
+    def test_max_half_window_deprecation(self, input_old, input_new, input_value):
+        """Ensures 'half_window' replaces 'max_half_window' with proper warnings or exceptions."""
+        if input_old:
+            if input_new:
+                context = pytest.raises(
+                    ValueError,
+                    match=(
+                        'both `half_window` and `max_half_window` cannot be specified; '
+                        'use `half_window`'
+                    )
+                )
+            else:
+                context = pytest.warns(
+                    DeprecationWarning,
+                    match=(
+                        '`max_half_window` is deprecated and will be removed in version 1.5.0; '
+                        'use `half_window` instead'
+                    )
+                )
+        else:
+            context = nullcontext()
+
+        kwargs = {}
+        if input_old:
+            kwargs['max_half_window'] = input_value
+        if input_new:
+            kwargs['half_window'] = input_value
+        with context:
+            self.class_func(self.y, **kwargs)
 
 
 class TestIpsa(SmoothTester, ConvergenceMixin):
