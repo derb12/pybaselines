@@ -98,10 +98,10 @@ class TestIModPoly(IterativePolynomialTester, WeightMaskingMixin):
             self.class_func(self.y, num_std=num_std)
 
 
-class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
-    """Class for testing penalized_poly baseline."""
+class TestRobustPoly(IterativePolynomialTester, WeightMaskingMixin):
+    """Class for testing robust_poly baseline."""
 
-    func_name = 'penalized_poly'
+    func_name = 'robust_poly'
 
     @pytest.mark.parametrize('new_instance', (True, False))
     @pytest.mark.parametrize(
@@ -137,17 +137,17 @@ class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
         """
         Tests that weighting is correctly applied by comparing to other algorithms.
 
-        Weights were not included in the original penalized_poly method developed
+        Weights were not included in the original robust_poly method developed
         in [1]_, so need to ensure that their usage in pybaselines is correct.
 
-        According to [1]_ (and independently verified), the penalized_poly function
+        According to [1]_ (and independently verified), the robust_poly function
         with the asymmetric truncated quadratic cost function, a threshold of 0, and
         an alpha_factor of 1 should be the same as the output of the ModPoly algorithm.
 
-        Furthermore, the penalized_poly with any symmetric cost function and a threshold
+        Furthermore, the robust_poly with any symmetric cost function and a threshold
         of infinity should equal to the output of a regular polynomial fit.
 
-        Therefore, to ensure that weighting is correct for the penalized_poly, check
+        Therefore, to ensure that weighting is correct for the robust_poly, check
         both conditions.
 
         References
@@ -179,22 +179,22 @@ class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
         tol = 1e-3
 
         poly_baseline = _Poly2D(self.x, self.z).poly(self.y, poly_order, weights=weights)[0]
-        penalized_poly_1 = self.class_func(
+        robust_poly_1 = self.class_func(
             self.y, poly_order, cost_function='s_huber',
             threshold=1e10, weights=weights
         )[0]
 
-        assert_allclose(poly_baseline, penalized_poly_1, 1e-10)
+        assert_allclose(poly_baseline, robust_poly_1, 1e-10)
 
         modpoly_baseline = polynomial._Polynomial(self.x, self.z).modpoly(
             self.y, poly_order, tol=tol, weights=weights, use_original=True
         )[0]
-        penalized_poly_2 = self.class_func(
+        robust_poly_2 = self.class_func(
             self.y, poly_order, cost_function='a_truncated_quadratic',
             threshold=0, weights=weights, alpha_factor=1, tol=tol
         )[0]
 
-        assert_allclose(modpoly_baseline, penalized_poly_2, 1e-10)
+        assert_allclose(modpoly_baseline, robust_poly_2, 1e-10)
 
     @pytest.mark.parametrize('alpha_factor', (-0.1, 0, 1.01))
     def test_wrong_alpha_factor_fails(self, alpha_factor):
@@ -205,6 +205,28 @@ class TestPenalizedPoly(IterativePolynomialTester, WeightMaskingMixin):
     def test_weight_masking(self):
         """Masking only works if `threshold` is a fixed value."""
         super().test_weight_masking(threshold=np.std(self.y) / 10)
+
+
+@pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
+class TestPenalizedPoly(TestRobustPoly):
+    """Class for testing penalized_poly baseline."""
+
+    func_name = 'penalized_poly'
+
+    @ensure_deprecation(1, 5)  # remove the entire test class in v1.5
+    def test_compare_to_robust_poly(self):
+        """Ensures penalized_poly outputs the same as robust_poly."""
+        with pytest.warns(DeprecationWarning, match='"penalized_poly" is deprecated'):
+            out = self.class_func(self.y)[0]
+
+        out2 = self.algorithm_base(self.x, self.z).robust_poly(self.y)[0]
+
+        assert_allclose(out, out2, rtol=1e-15, atol=1e-15)
+
+    def test_ensure_wrapped(self):
+        """penalized_poly just calls robust_poly, so it is not wrapped."""
+        with pytest.raises(AssertionError):
+            super().test_ensure_wrapped()
 
 
 class TestQuantReg(IterativePolynomialTester, RecreationMixin):

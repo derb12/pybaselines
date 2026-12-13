@@ -276,14 +276,17 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             return_coef=return_coef, num_std=num_std
         )
 
-    def penalized_poly(self, data, poly_order=2, tol=1e-3, max_iter=250, weights=None,
-                       cost_function='asymmetric_truncated_quadratic', threshold=None,
-                       alpha_factor=0.99, return_coef=False):
+    def robust_poly(self, data, poly_order=2, tol=1e-3, max_iter=250, weights=None,
+                    cost_function='asymmetric_truncated_quadratic', threshold=None,
+                    alpha_factor=0.99, return_coef=False):
         """
         Fits a polynomial baseline using a non-quadratic cost function.
 
         The non-quadratic cost functions penalize residuals with larger values,
         giving a more robust fit compared to normal least-squares.
+
+        .. versionadded:: 1.3.0
+            Was named "penalized_poly" in prior versions.
 
         Parameters
         ----------
@@ -355,7 +358,8 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
 
         Notes
         -----
-        In baseline literature, this procedure is sometimes called "backcor".
+        In baseline correction literature, this method is typically called "backcor" when
+        using Huber or truncated quadratic cost functions.
 
         References
         ----------
@@ -366,7 +370,31 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             Correction. Applied Spectroscopy, 2015, 69(7), 834-842.
 
         """
-        return super().penalized_poly(
+        return super().robust_poly(
+            data, poly_order=poly_order, tol=tol, max_iter=max_iter, weights=weights,
+            cost_function=cost_function, threshold=threshold, alpha_factor=alpha_factor,
+            return_coef=return_coef
+        )
+
+    # NOTE: all args and kwargs need to be added so that optimizers still work with penalized_poly
+    def penalized_poly(self, data, poly_order=2, tol=1e-3, max_iter=250, weights=None,
+                       cost_function='asymmetric_truncated_quadratic', threshold=None,
+                       alpha_factor=0.99, return_coef=False):
+        """
+        Deprecated alias for :meth:`~.Baseline.robust_poly`.
+
+        .. deprecated:: 1.3.0
+            Use :meth:`~.Baseline.robust_poly` instead. "penalized_poly" will be removed
+            in version 1.5.0.
+
+        """  # noqa: DOC201
+        warnings.warn(
+            (
+                '"penalized_poly" is deprecated and will be removed in version 1.5.0. '
+                'Use "robust_poly" instead'
+            ), DeprecationWarning, stacklevel=2
+        )
+        return self.robust_poly(
             data, poly_order=poly_order, tol=tol, max_iter=max_iter, weights=weights,
             cost_function=cost_function, threshold=threshold, alpha_factor=alpha_factor,
             return_coef=return_coef
@@ -1121,9 +1149,9 @@ def imodpoly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250, weights=No
 
 
 @_polynomial_wrapper
-def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
-                   weights=None, cost_function='asymmetric_truncated_quadratic',
-                   threshold=None, alpha_factor=0.99, return_coef=False):
+def robust_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
+                weights=None, cost_function='asymmetric_truncated_quadratic',
+                threshold=None, alpha_factor=0.99, return_coef=False):
     """
     Fits a polynomial baseline using a non-quadratic cost function.
 
@@ -1210,6 +1238,20 @@ def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
            Laboratory Systems, 2005, 76(2), 121-133.
     .. [8] Liu, J., et al. Goldindec: A Novel Algorithm for Raman Spectrum Baseline
            Correction. Applied Spectroscopy, 2015, 69(7), 834-842.
+
+    """
+
+
+@_polynomial_wrapper
+def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
+                   weights=None, cost_function='asymmetric_truncated_quadratic',
+                   threshold=None, alpha_factor=0.99, return_coef=False):
+    """
+    Deprecated alias for :func:`~.polynomial.robust_poly`.
+
+    .. deprecated:: 1.3.0
+        Use :func:`~.polynomial.robust_poly` instead. "penalized_poly" will be removed
+        in version 1.5.0.
 
     """
 

@@ -215,6 +215,8 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         """Ensures arrays are correctly sorted within the function."""
         super().test_input_weights(side=side)
 
+    @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.parametrize(
         'method',
         (
@@ -223,7 +225,7 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
             'derpsalsa', 'mpspline', 'mixture_model', 'irsqr', 'dietrich', 'cwt_br', 'fabc',
             'pspline_asls', 'pspline_iasls', 'pspline_airpls', 'pspline_arpls', 'pspline_drpls',
             'pspline_iarpls', 'pspline_aspls', 'pspline_psalsa', 'pspline_derpsalsa', 'rubberband',
-            'beads', 'jbcd',
+            'beads', 'jbcd', 'robust_poly',
         )
     )
     def test_all_methods(self, method):
@@ -789,12 +791,15 @@ class TestCustomBC(OptimizersTester):
     checked_method_keys = ('weights', 'tol_history', 'result', 'success')
     required_kwargs = {'sampling': 5}
 
+    @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
+    @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.parametrize(
         'method',
         (
-            'modpoly', 'imodpoly', 'penalized_poly', 'loess', 'asls', 'airpls', 'arpls',
+            'modpoly', 'imodpoly', 'robust_poly', 'loess', 'asls', 'airpls', 'arpls',
             'mpls', 'mor', 'imor', 'mixture_model', 'irsqr', 'corner_cutting', 'pspline_asls',
-            'pspline_airpls', 'noise_median', 'snip', 'dietrich', 'std_distribution', 'fabc'
+            'pspline_airpls', 'noise_median', 'snip', 'dietrich', 'std_distribution', 'fabc',
+            'penalized_poly',
         )
     )
     def test_methods(self, method):
