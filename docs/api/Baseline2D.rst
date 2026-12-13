@@ -20,6 +20,7 @@ Polynomial Algorithms
    Baseline2D.poly
    Baseline2D.modpoly
    Baseline2D.imodpoly
+   Baseline2D.robust_poly
    Baseline2D.penalized_poly
    Baseline2D.quant_reg
 
