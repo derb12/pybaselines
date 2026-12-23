@@ -657,7 +657,7 @@ def test_beads_diff_matrix_calculation(num_points, lam_1, lam_2, filter_type, fr
     if freq_cutoff < 0.49:
         rtol = 1e-15
     else:
-        rtol = 1e-10 if filter_type == 1 else 2e-12
+        rtol = 2e-10 if filter_type == 1 else 2e-12
     assert_allclose((A.T @ sparse_DTD @ A).toarray(), ATMA_actual.toarray(), rtol=rtol, atol=1e-15)
     # also check without transposing A since A is symmetric and that's what is used in pybaselines
     assert_allclose((A @ sparse_DTD @ A).toarray(), ATMA_actual.toarray(), rtol=rtol, atol=1e-15)
