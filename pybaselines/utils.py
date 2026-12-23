@@ -42,6 +42,10 @@ class SortingWarning(UserWarning):
     """Issued when `assume_sorted` is set to True and inputs are not in ascending order."""
 
 
+class MaskInterpolationWarning(UserWarning):
+    """Issued when a method does not support masking so interpolation is used to fill values."""
+
+
 def relative_difference(old, new, norm_order=None):
     """
     Calculates the relative difference, ``(norm(new-old) / norm(old))``, of two values.

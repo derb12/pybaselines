@@ -751,7 +751,7 @@ class _PLSNDMixin:
                 # no padding applied when masking
                 for _ in range(num_smooths):
                     y_smooth = _masked_convolve(
-                        y_smooth, smooth_kernel, self.mask, fill_nan=not self._strict_mask
+                        y_smooth, smooth_kernel, self.mask, fill_nan=True
                     )
 
         diff_y_1 = np.gradient(y_smooth)

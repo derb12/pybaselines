@@ -253,7 +253,7 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
             fitter = Baseline(
                 axis_data, check_finite=self._check_finite,
                 assume_sorted=self._sort_order is None,
-                output_dtype=self._dtype, strict_mask=self._strict_mask
+                output_dtype=self._dtype
             )
             fitter.banded_solver = self.banded_solver
             baseline_func = getattr(fitter, method.lower())

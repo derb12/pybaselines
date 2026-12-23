@@ -15,7 +15,9 @@ from pybaselines._banded_utils import PenalizedSystem
 from pybaselines._compat import dia_object
 from pybaselines._spline_utils import PSpline
 from pybaselines.results import PSplineResult, WhittakerResult
-from pybaselines.utils import ParameterWarning, SortingWarning, estimate_window
+from pybaselines.utils import (
+    MaskInterpolationWarning, ParameterWarning, SortingWarning, estimate_window
+)
 
 from .base_tests import ensure_deprecation, get_data
 
@@ -1143,8 +1145,7 @@ def test_algorithm_handle_io_2d(input_x, change_order):
 @pytest.mark.parametrize('two_d', (True, False))
 @pytest.mark.parametrize('list_input', (True, False))
 @pytest.mark.parametrize('check_finite', (True, False))
-@pytest.mark.parametrize('strict_mask', (True, False))
-def test_algorithm_handle_io_mask(list_input, check_finite, strict_mask, two_d):
+def test_algorithm_handle_io_mask(list_input, check_finite, two_d):
     """Ensures the _handle_io wrapper method works correctly with masks."""
     x = np.arange(20, dtype=float)
     y = np.sin(x)
@@ -1164,7 +1165,7 @@ def test_algorithm_handle_io_mask(list_input, check_finite, strict_mask, two_d):
 
         @_algorithm_setup._Algorithm._handle_io(ensure_dims=not two_d)
         def func(self, data, *args, **kwargs):
-            """Masking not supported; strict_mask=True will interpolate."""
+            """Masking not supported, so will warn and interpolate."""
             assert isinstance(data, np.ndarray)
             assert_allclose(data, expected_interp, 1e-16, 1e-16)
             assert isinstance(self.x, np.ndarray)
@@ -1206,13 +1207,10 @@ def test_algorithm_handle_io_mask(list_input, check_finite, strict_mask, two_d):
         x = x.tolist()
         y = y.tolist()
 
-    algorithm = SubClass(x, mask=mask, strict_mask=strict_mask, check_finite=check_finite)
-    if strict_mask:
-        with pytest.raises(NotImplementedError, match='masking is not supported'):
-            algorithm.func(y)
-    else:
+    algorithm = SubClass(x, mask=mask, check_finite=check_finite)
+    with pytest.warns(MaskInterpolationWarning, match='masking is not supported'):
         output, _ = algorithm.func(y)
-        assert_allclose(output, expected_interp, 1e-16, 1e-16)
+    assert_allclose(output, expected_interp, 1e-16, 1e-16)
 
     output2, _ = algorithm.func2(y)
     assert_allclose(output2, y, 1e-16, 1e-16)
@@ -1342,7 +1340,6 @@ def test_override_x(algorithm):
     assert new_algorithm._polynomial is None
     assert new_algorithm._spline_basis is None
     assert new_algorithm.mask is None
-    assert new_algorithm._strict_mask == algorithm._strict_mask
 
     # also ensure original things are unchanged
     assert len(algorithm.x) == old_size
@@ -1373,7 +1370,6 @@ def test_override_x_mask(new_mask):
     assert new_algorithm._shape == (new_size,)
     assert new_algorithm._polynomial is None
     assert new_algorithm._spline_basis is None
-    assert new_algorithm._strict_mask == algorithm._strict_mask
     if new_mask:
         assert_array_equal(new_algorithm.mask, extended_mask)
     else:
@@ -1409,7 +1405,6 @@ def test_override_x_mask_sorting():
     assert new_algorithm._shape == (new_size,)
     assert new_algorithm._polynomial is None
     assert new_algorithm._spline_basis is None
-    assert new_algorithm._strict_mask == algorithm._strict_mask
     assert_array_equal(new_algorithm.mask, extended_mask[::-1])
 
     # also ensure original things are unchanged

@@ -7,6 +7,7 @@ Created on March 30, 2025
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from functools import partial, wraps
 import inspect
 
@@ -16,7 +17,7 @@ import pytest
 from scipy import interpolate
 
 import pybaselines
-from pybaselines import Baseline, Baseline2D, _nd, results
+from pybaselines import Baseline, Baseline2D, _nd, results, utils
 from pybaselines.two_d._algorithm_setup import _Algorithm2D
 
 
@@ -810,8 +811,12 @@ class BaseTester:
         fitter = self.algorithm_base(self.x, mask=mask)
         method = getattr(fitter, self.func_name)
         if not self.supports_mask:
-            with pytest.raises(NotImplementedError, match='masking is not supported'):
-                method(y_bad)
+            with pytest.warns(
+                utils.MaskInterpolationWarning, match='masking is not supported for this method'
+            ):
+                method(y_bad, **self.kwargs, **kwargs)
+            # the rest of the test is about correctness of the fit compared to a non-masked
+            # fit, so just exit early for those that don't support masking
             return
 
         masked_fit, _ = method(y_bad, **self.kwargs, **kwargs)
@@ -845,10 +850,18 @@ class BaseTester:
         """Ensures a mask with all False values is the same as no mask."""
         mask = np.zeros((self.x.size, ), dtype=bool)
 
-        fitter = self.algorithm_base(self.x, mask=mask, strict_mask=False)
+        fitter = self.algorithm_base(self.x, mask=mask)
         method = getattr(fitter, self.func_name)
 
-        masked_fit, _ = method(self.y, **self.kwargs, **kwargs)
+        if self.supports_mask:
+            context = nullcontext()
+        else:
+            context = pytest.warns(
+                utils.MaskInterpolationWarning, match='masking is not supported for this method'
+            )
+
+        with context:
+            masked_fit, _ = method(self.y, **self.kwargs, **kwargs)
         fitter.mask = None
         normal_fit, _ = method(self.y, **self.kwargs, **kwargs)
 
@@ -1258,7 +1271,9 @@ class BaseTester2D:
         fitter = self.algorithm_base(self.x, self.z, mask=mask)
         method = getattr(fitter, self.func_name)
         if not self.supports_mask:
-            with pytest.raises(NotImplementedError, match='masking is not supported'):
+            with pytest.warns(
+                utils.MaskInterpolationWarning, match='masking is not supported for this method'
+            ):
                 method(y_bad)
             return
 
@@ -1292,10 +1307,18 @@ class BaseTester2D:
         """Ensures a mask with all False values is the same as no mask."""
         mask = np.zeros((self.x.size, self.z.size), dtype=bool)
 
-        fitter = self.algorithm_base(self.x, self.z, mask=mask, strict_mask=False)
+        fitter = self.algorithm_base(self.x, self.z, mask=mask)
         method = getattr(fitter, self.func_name)
 
-        masked_fit, _ = method(self.y, **self.kwargs, **kwargs)
+        if self.supports_mask:
+            context = nullcontext()
+        else:
+            context = pytest.warns(
+                utils.MaskInterpolationWarning, match='masking is not supported for this method'
+            )
+
+        with context:
+            masked_fit, _ = method(self.y, **self.kwargs, **kwargs)
         fitter.mask = None
         normal_fit, _ = method(self.y, **self.kwargs, **kwargs)
 

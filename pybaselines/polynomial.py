@@ -519,9 +519,7 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
         ValueError
             Raised if the number of points per window for the fitting is less than
             ``poly_order + 2`` or greater than the total number of points, or if the
-            x-values are not strictly increasing. Also raised if a window had too few
-            non-zero weights during fitting when ``Baseline.mask`` is not None and
-            the object was initialized with `strict_mask=True`.
+            x-values are not strictly increasing.
         TypeError
             Raised if the input `sigma_func` does not return a float.
 
@@ -530,10 +528,9 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
         ParameterWarning
             Emitted if `poly_order` is greater than 2, which can introduce numerical
             issues with small window sizes. Also emitted if a window had too few
-            non-zero weights during fitting when ``Baseline.mask`` is None.
+            non-zero weights during fitting.
         DeprecationWarning
             Emitted if the keyword argument `symmetric_weights` is used instead of `symmetric`.
-
 
         Notes
         -----
@@ -631,15 +628,10 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
                 x, y, sqrt_w, coefs, vandermonde, self._size, windows, fits
             )
             if zero_wt_window:
-                if self.mask is not None and self._strict_mask:
-                    # hard to know if zero-weighted window was from masking or too small a window,
-                    # so err on the side of caution
-                    raise ValueError('A window had too few non-zero weights to fit')
-                else:
-                    warnings.warn(
-                        ('A window had too few non-zero weights to fit; likely need to '
-                         'increase "fraction" or "total_points"'), ParameterWarning, stacklevel=2
-                    )
+                warnings.warn(
+                    ('A window had too few non-zero weights to fit; likely need to '
+                        'increase "fraction" or "total_points"'), ParameterWarning, stacklevel=3
+                )
             _fill_skips(x, baseline, skips)
 
             calc_difference = relative_difference(baseline_old, baseline)

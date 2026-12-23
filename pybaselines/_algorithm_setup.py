@@ -20,8 +20,8 @@ from ._validation import (
     _check_sized_array, _yx_arrays
 )
 from .utils import (
-    ParameterWarning, SortingWarning, _determine_sorts, _inverted_sort, _sort_array,
-    estimate_window, pad_edges
+    MaskInterpolationWarning, ParameterWarning, SortingWarning, _determine_sorts, _inverted_sort,
+    _sort_array, estimate_window, pad_edges
 )
 from .results import PSplineResult, WhittakerResult
 
@@ -46,7 +46,7 @@ class _Algorithm:
     """
 
     def __init__(self, x_data=None, check_finite=True, assume_sorted=False,
-                 output_dtype='deprecated', mask=None, strict_mask=True):
+                 output_dtype='deprecated', mask=None):
         """
         Initializes the algorithm object.
 
@@ -75,11 +75,6 @@ class _Algorithm:
             A Boolean array, in which all indices that are `True` denote indices that should
             be ignored during baseline correction. If None (default), denotes all values should
             be included.
-        strict_mask : bool, optional
-            If True (default) and `mask` is not None, calling any method that does not support
-            masking or calculations using the mask that produce invalid results will raise an
-            exception. If `strict_mask` is False, will instead perform linear interpolation
-            following `mask` before performing baseline correction to prevent those issues.
 
         """
         no_x = x_data is None
@@ -118,7 +113,6 @@ class _Algorithm:
         self._check_finite = check_finite
         self._dtype = output_dtype
         self._validated_x = no_x
-        self._strict_mask = strict_mask
         self.mask = mask
 
     @property
@@ -131,9 +125,9 @@ class _Algorithm:
         A Boolean array, in which all indices that are `True` denote indices that should
         be ignored during baseline correction. If None, denotes all values should be included.
 
-        Note that not all methods support masking, so by default, a non-None `mask` will raise
-        an exception upon calling those methods. This behavior can be changed by setting
-        `strict_mask` to `False` during initialization.
+        Note that not all methods support masking, so by default, a non-None `mask` will emit
+        a warning upon calling those methods and instead use linear interpolation to replace
+        masked values.
 
         """
         return self._mask
@@ -364,7 +358,7 @@ class _Algorithm:
             as `_Algorithm2D._handle_io`.
         mask_support : bool, optional
             An integer designating how the wrapped function handles masking. The default value,
-            `-1`, means that masking is not supported and will raise an error if `self.mask` is
+            `-1`, means that masking is not supported and will emit a warning if `self.mask` is
             not None. A value of `1` means that masking is supported through weighted
             interpolation and will replace both input data and weights with zeros following the
             mask. A value of `0` means to ignore the mask, for use within some optimizers.
@@ -424,8 +418,11 @@ class _Algorithm:
                 y = _sort_array(y, sort_order=self._sort_order)
 
             if self.mask is not None:
-                if mask_support == -1 and self._strict_mask:
-                    raise NotImplementedError('masking is not supported for this method')
+                if mask_support == -1:
+                    warnings.warn(
+                        'masking is not supported for this method, so interpolation will be used',
+                        MaskInterpolationWarning, stacklevel=3
+                    )
 
                 # TODO maybe add a private bool attribute like "_mask_fill" that allows skipping
                 # the zero-filling/interpolation for testing purposes to ensure everything actually
@@ -474,7 +471,7 @@ class _Algorithm:
         """
         new_object = type(self)(
             x_data=new_x, check_finite=self._check_finite, assume_sorted=True,
-            output_dtype=self._dtype, strict_mask=self._strict_mask
+            output_dtype=self._dtype
         )
         new_object.banded_solver = self.banded_solver
         new_object._sort_order = new_sort_order
@@ -1021,7 +1018,7 @@ class _Algorithm:
                 assume_sorted = True
             class_object = klass(
                 x, check_finite=self._check_finite, assume_sorted=assume_sorted,
-                output_dtype=self._dtype, mask=mask, strict_mask=self._strict_mask
+                output_dtype=self._dtype, mask=mask
             )
             class_object.banded_solver = self.banded_solver
 

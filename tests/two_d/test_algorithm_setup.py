@@ -15,7 +15,9 @@ from scipy.sparse import kron
 from pybaselines._compat import identity
 from pybaselines.two_d import Baseline2D, _algorithm_setup, _spline_utils, _whittaker_utils
 from pybaselines.results import PSplineResult2D, WhittakerResult2D
-from pybaselines.utils import ParameterWarning, SortingWarning, difference_matrix, estimate_window
+from pybaselines.utils import (
+    MaskInterpolationWarning, ParameterWarning, SortingWarning, difference_matrix, estimate_window
+)
 from pybaselines._validation import _check_scalar
 
 from ..base_tests import ensure_deprecation, get_2dspline_inputs, get_data2d
@@ -1374,8 +1376,7 @@ def test_algorithm_mask_too_few():
 @pytest.mark.parametrize('three_d', (True, False))
 @pytest.mark.parametrize('list_input', (True, False))
 @pytest.mark.parametrize('check_finite', (True, False))
-@pytest.mark.parametrize('strict_mask', (True, False))
-def test_algorithm_handle_io_mask(list_input, check_finite, strict_mask, three_d):
+def test_algorithm_handle_io_mask(list_input, check_finite, three_d):
     """Ensures the _handle_io wrapper method works correctly with masks."""
     x, z, y = get_data2d(num_points=(30, 41))
     mask = np.zeros(y.shape, dtype=bool)
@@ -1398,7 +1399,7 @@ def test_algorithm_handle_io_mask(list_input, check_finite, strict_mask, three_d
 
         @_algorithm_setup._Algorithm2D._handle_io(ensure_dims=not three_d)
         def func(self, data, *args, **kwargs):
-            """Masking not supported; strict_mask=True will interpolate."""
+            """Masking not supported, so will warn and interpolate."""
             assert isinstance(data, np.ndarray)
             assert_allclose(data, expected_interp, 1e-16, 1e-16)
             assert isinstance(self.x, np.ndarray)
@@ -1449,14 +1450,11 @@ def test_algorithm_handle_io_mask(list_input, check_finite, strict_mask, three_d
         z = z.tolist()
         y = y.tolist()
 
-    algorithm = SubClass(x, z, mask=mask, strict_mask=strict_mask, check_finite=check_finite)
+    algorithm = SubClass(x, z, mask=mask, check_finite=check_finite)
 
-    if strict_mask:
-        with pytest.raises(NotImplementedError, match='masking is not supported'):
-            algorithm.func(y)
-    else:
+    with pytest.warns(MaskInterpolationWarning, match='masking is not supported'):
         output, _ = algorithm.func(y)
-        assert_allclose(output, expected_interp, 1e-16, 1e-16)
+    assert_allclose(output, expected_interp, 1e-16, 1e-16)
 
     output2, _ = algorithm.func2(y)
     assert_allclose(output2, y, 1e-16, 1e-16)
