@@ -15,7 +15,7 @@ import pytest
 import scipy
 
 from pybaselines import classification
-from pybaselines.utils import ParameterWarning, gaussian, whittaker_smooth
+from pybaselines.utils import ParameterWarning, gaussian, make_data, whittaker_smooth
 
 from .base_tests import (
     BaseTester, ConvergenceMixin, InputWeightsMixin, WhittakerResultMixin, ensure_deprecation
@@ -407,6 +407,19 @@ class TestCwtBR(ClassificationTester, ConvergenceMixin):
     def test_output(self, scales):
         """Ensures that the output has the desired format."""
         super().test_output(scales=scales)
+
+    def test_diverging_histogram_fit(self):
+        """Ensures a Gaussian fit of the histogram that diverges does not raise an error."""
+        x, y, true_baseline = make_data(
+            500, noise_std=0.01, bkg_type='sine', return_baseline=True
+        )
+        baseline = self.algorithm_base(x).cwt_br(y)[0]
+        polynomial = np.polynomial.Polynomial.fit(x, y, 5)(x)
+        polynomial_error = np.linalg.norm(polynomial - true_baseline)
+
+        assert baseline.shape == y.shape
+        assert np.isfinite(baseline).all()
+        assert np.linalg.norm(baseline - true_baseline) < 1.2 * polynomial_error
 
 
 class TestFabc(ClassificationTester, WhittakerResultMixin):

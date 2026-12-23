@@ -701,6 +701,9 @@ class _Classification(_Algorithm):
             sigma_opt = 10**fit_params[1]
 
             new_num_bins = ceil(best_scale_ptp_multiple / sigma_opt)
+            if new_num_bins < 2:
+                # sigma is so large that the histogram cannot be refined further
+                break
             if relative_difference(num_bins, new_num_bins) < 0.05:
                 break
             num_bins = new_num_bins
