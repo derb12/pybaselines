@@ -9,10 +9,13 @@ Created on March 22, 2021
 from contextlib import contextmanager
 from functools import wraps
 from threading import Lock
+import warnings
 
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
+
+from pybaselines.utils import MaskInterpolationWarning
 
 from .base_tests import (
     BasePolyTester, BaseTester, BaseTester2D, InputWeightsMixin, get_data, get_data2d
@@ -219,25 +222,30 @@ class DummyModule:
 class DummyAlgorithm:
     """A dummy object to serve as a fake Algorithm and Algorithm2D subclass."""
 
-    def __init__(self, x_data=None, z_data=None, mask=None, strict_mask=True, *args, **kwargs):
+    def __init__(self, x_data=None, z_data=None, mask=None, *args, **kwargs):
         self.x = x_data
         self.z = z_data
         self.calls = 0
         self.mask = mask
-        self._strict_mask = strict_mask
 
     @dummy_wrapper
     def good_func(self, data=None, **kwargs):
         """Dummy function."""
-        if self.mask is not None and self._strict_mask:
-            raise NotImplementedError('masking is not supported')
+        if self.mask is not None:
+            warnings.warn(
+                'masking is not supported for this method',
+                MaskInterpolationWarning, stacklevel=2
+            )
         return DummyModule.good_func(data=data, **kwargs)
 
     @dummy_wrapper
     def good_func2(self, data=None, **kwargs):
         """Dummy function."""
-        if self.mask is not None and self._strict_mask:
-            raise NotImplementedError('masking is not supported')
+        if self.mask is not None:
+            warnings.warn(
+                'masking is not supported for this method',
+                MaskInterpolationWarning, stacklevel=2
+            )
         return DummyModule.good_func2(data=data, **kwargs)
 
     @dummy_wrapper
@@ -250,8 +258,11 @@ class DummyAlgorithm:
     @dummy_wrapper
     def bad_poly_func(self, data, return_coef=False, **kwargs):
         """A bad polynomial algorithm."""
-        if self.mask is not None and self._strict_mask:
-            raise NotImplementedError('masking is not supported')
+        if self.mask is not None:
+            warnings.warn(
+                'masking is not supported for this method',
+                MaskInterpolationWarning, stacklevel=2
+            )
         return DummyModule.bad_poly_func(
             data=data, x_data=self.x, return_coef=return_coef, **kwargs
         )
@@ -259,8 +270,11 @@ class DummyAlgorithm:
     @dummy_wrapper
     def good_weights_func(self, data, weights=None, **kwargs):
         """A good algorithm that can take weights."""
-        if self.mask is not None and self._strict_mask:
-            raise NotImplementedError('masking is not supported')
+        if self.mask is not None:
+            warnings.warn(
+                'masking is not supported for this method',
+                MaskInterpolationWarning, stacklevel=2
+            )
         return DummyModule.good_weights_func(
             data=data, x_data=self.x, weights=weights, **kwargs
         )
@@ -277,8 +291,12 @@ class DummyAlgorithm:
     @dummy_wrapper
     def bad_weights_func(self, data, weights=None, **kwargs):
         """An algorithm that incorrectly uses weights."""
-        if self.mask is not None and self._strict_mask:
-            raise NotImplementedError('masking is not supported')
+        if self.mask is not None:
+            warnings.warn(
+                'masking is not supported for this method',
+                MaskInterpolationWarning, stacklevel=2
+            )
+
         return DummyModule.bad_weights_func(
             data=data, x_data=self.x, weights=weights, **kwargs
         )

@@ -26,8 +26,8 @@ pybaselines
     :target: https://pypi.python.org/pypi/pybaselines
     :alt: Supported Python versions
 
-.. image:: https://zenodo.org/badge/350510397.svg
-    :target: https://zenodo.org/badge/latestdoi/350510397
+.. image:: https://zenodo.org/badge/DOI/10.5281/zenodo.5608581.svg
+    :target: https://doi.org/10.5281/zenodo.5608581
     :alt: Zenodo DOI
 
 pybaselines is a library of algorithms for the baseline correction of experimental data.

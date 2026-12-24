@@ -649,18 +649,16 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         assert_allclose(output, self.y, rtol=1e-14, atol=1e-14)
         assert np.isnan(params['coef']).all()
 
-    @pytest.mark.parametrize('strict_mask', (True, False))
-    def test_zero_weights_masking(self, strict_mask):
+    def test_zero_weights_masking(self):
         """Ensures behavior when a zero-weight window occurs when using masking."""
         mask = np.zeros_like(self.y, dtype=bool)
-        fitter = self.algorithm_base(self.x, mask=mask, strict_mask=strict_mask)
-        if strict_mask:
-            context = pytest.raises(ValueError, match='A window had too few non-zero weights')
-        else:
-            context = pytest.warns(ParameterWarning, match='A window had too few non-zero weights')
-
-        with context:
-            fitter.loess(self.y, delta=0, weights=np.zeros_like(self.y), max_iter=0)
+        fitter = self.algorithm_base(self.x, mask=mask)
+        with pytest.warns(ParameterWarning, match='A window had too few non-zero weights'):
+            fit, params = fitter.loess(
+                self.y, delta=0, weights=np.zeros_like(self.y), max_iter=0
+            )
+        assert np.isfinite(fit).all()
+        assert np.isfinite(params['weights']).all()
 
     @pytest.mark.parametrize('use_threshold', (True, False))
     def test_weight_masking(self, use_threshold):

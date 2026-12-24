@@ -20,7 +20,8 @@ from .._validation import (
     _check_sized_array, _yxz_arrays
 )
 from ..utils import (
-    ParameterWarning, SortingWarning, _determine_sorts, _sort_array2d, estimate_window, pad_edges2d
+    MaskInterpolationWarning, ParameterWarning, SortingWarning, _determine_sorts, _sort_array2d,
+    estimate_window, pad_edges2d
 )
 from ._spline_utils import PSpline2D, SplineBasis2D
 from ._whittaker_utils import WhittakerSystem2D
@@ -53,7 +54,7 @@ class _Algorithm2D:
     """
 
     def __init__(self, x_data=None, z_data=None, check_finite=True, assume_sorted=False,
-                 output_dtype='deprecated', mask=None, strict_mask=True):
+                 output_dtype='deprecated', mask=None):
         """
         Initializes the algorithm object.
 
@@ -87,11 +88,6 @@ class _Algorithm2D:
             A Boolean array, in which all indices that are `True` denote indices that should
             be ignored during baseline correction. If None (default), denotes all values should
             be included.
-        strict_mask : bool, optional
-            If True (default) and `mask` is not None, calling any method that does not support
-            masking or calculations using the mask that produce invalid results will raise an
-            exception. If `strict_mask` is False, will instead perform linear interpolation
-            following `mask` before performing baseline correction to prevent those issues.
 
         """
         x_sort_order = None
@@ -162,7 +158,6 @@ class _Algorithm2D:
         self.banded_solver = 2
         self._validated_x = no_x
         self._validated_z = no_z
-        self._strict_mask = strict_mask
         self.mask = mask
 
     @property
@@ -175,9 +170,9 @@ class _Algorithm2D:
         A Boolean array, in which all indices that are `True` denote indices that should
         be ignored during baseline correction. If None, denotes all values should be included.
 
-        Note that not all methods support masking, so by default, a non-None `mask` will raise
-        an exception upon calling those methods. This behavior can be changed by setting
-        `strict_mask` to `False` during initialization.
+        Note that not all methods support masking, so by default, a non-None `mask` will emit
+        a warning upon calling those methods and instead use linear interpolation to replace
+        masked values.
 
         """
         return self._mask
@@ -439,7 +434,7 @@ class _Algorithm2D:
             check.
         mask_support : bool, optional
             An integer designating how the wrapped function handles masking. The default value,
-            `-1`, means that masking is not supported and will raise an error if `self.mask` is
+            `-1`, means that masking is not supported and will emit a warning if `self.mask` is
             not None. A value of `1` means that masking is supported through weighted
             interpolation and will replace both input data and weights with zeros following the
             mask. A value of `0` means to ignore the mask, for use within some optimizers.
@@ -519,8 +514,11 @@ class _Algorithm2D:
                 y = _sort_array2d(y, sort_order=self._sort_order)
 
             if self.mask is not None:
-                if mask_support == -1 and self._strict_mask:
-                    raise NotImplementedError('masking is not supported for this method')
+                if mask_support == -1:
+                    warnings.warn(
+                        'masking is not supported for this method, so interpolation will be used',
+                        MaskInterpolationWarning, stacklevel=3
+                    )
 
                 if mask_support != 0:
                     if mask_support == 1:
@@ -1123,7 +1121,7 @@ class _Algorithm2D:
 
             class_object = klass(
                 x, z, check_finite=self._check_finite, assume_sorted=assume_sorted,
-                output_dtype=self._dtype, mask=mask, strict_mask=self._strict_mask
+                output_dtype=self._dtype, mask=mask
             )
             class_object.banded_solver = self.banded_solver
 
