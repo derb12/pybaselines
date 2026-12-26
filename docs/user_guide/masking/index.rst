@@ -59,30 +59,20 @@ negative peaks.
     masked_fit, masked_params = baseline_fitter.arpls(y, lam=1e5)
 
     plt.plot(x, y)
-    plt.plot(x, non_masked_fit, label='not masked')
     plt.plot(x, masked_fit, label='masked')
+    plt.plot(x, non_masked_fit, label='not masked')
     plt.legend()
 
 
 When possible, the supplied mask is used to completely omit the indicated values
 during the baseline fitting while also allowing estimation of the baseline in the masked regions,
-for example through weighted interpolation.
-Some methods, however, do not (currently) support masking in such a numerically correct way,
-so by default these methods will raise an error when trying to call them if the ``mask`` property
-is not ``None``. If the :class:`~.Baseline` object is initialized with ``strict_mask=False``,
-then these methods will use linear interpolation to fill masked regions before performing
-baseline correction, similar to the
+for example through weighted interpolation. Some methods, however, do not currently support masking
+in such a numerically correct way, so these methods will emit a
+:class:`~.utils.MaskInterpolationWarning` and use linear interpolation to fill masked regions
+before performing baseline correction, similar to the
 :ref:`No Masking Support <user_guide/masking/index:No Masking Support>` section below.
-The code snippet below demonstrates this.
 
-.. code-block:: python
-
-    Baseline(mask=mask).beads(y)  # raises NotImplementedError
-    Baseline(mask=mask, strict_mask=False).beads(y)  # interpolates, then calculates
-
-
-The tables below indicate all baseline correction methods that currently support masking,
-meaning ``strict_mask`` does not need to be set to ``False`` to use masking with them.
+The tables below indicate all baseline correction methods that currently support masking.
 
 .. plot::
    :align: center
@@ -99,6 +89,7 @@ meaning ``strict_mask`` does not need to be set to ``False`` to use masking with
 
     warnings.filterwarnings('ignore', message='"poly" is deprecated')
     warnings.filterwarnings('ignore', message='"penalized_poly" is deprecated')
+    warnings.filterwarnings('error', category=utils.MaskInterpolationWarning)
 
     def make_support_table(baseline_class: Baseline | Baseline2D):
         methods = []
@@ -119,7 +110,7 @@ meaning ``strict_mask`` does not need to be set to ``False`` to use masking with
             try:
                 getattr(fitter, method)(y)
                 masked_methods.add(method)
-            except NotImplementedError:
+            except utils.MaskInterpolationWarning:
                 pass
             except ValueError:
                 if method == 'collab_pls':
@@ -164,7 +155,7 @@ pybaselines. A rough comparison with the ``nan_policy`` usage in :mod:`scipy.sta
   ``check_finite=True`` and ``mask=None``. Any non-finite value will raise an exception.
 * ``nan_policy='omit'`` roughly corresponds to the ``mask`` usage described above,
   although masked regions are filled in the output using e.g. weighted interpolation.
-  To have NaN values in the output, simply do:
+  To have NaN values in the output, simply do something like the following:
 
   .. code-block:: python
 
@@ -224,8 +215,8 @@ as by using :func:`numpy.nan_to_num`.
     masked_fit, masked_params = baseline_fitter.imodpoly(y, poly_order=7, weights=weights)
 
     plt.plot(x, y)
-    plt.plot(x, non_masked_fit, label='not masked')
     plt.plot(x, masked_fit, label='masked')
+    plt.plot(x, non_masked_fit, label='not masked')
     plt.legend()
 
 
@@ -265,9 +256,9 @@ first step will not affect the final result much, so simple linear interpolation
 
     plt.figure()
     plt.plot(x, y)
-    plt.plot(x, non_masked_fit, label='not masked')
     plt.plot(x, initial_fit, label='initial interpolated fit')
     plt.plot(x, weighted_fit, '--', label='final weighted interpolation')
+    plt.plot(x, non_masked_fit, label='not masked')
 
     plt.legend()
 

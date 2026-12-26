@@ -53,11 +53,6 @@ class Baseline2D(
         A Boolean array, in which all indices that are `True` denote indices that should
         be ignored during baseline correction. If None (default), denotes all values should
         be included.
-    strict_mask : bool, optional
-        If True (default) and `mask` is not None, calling any method that does not support
-        masking or calculations using the mask that produce invalid results will raise an
-        exception. If `strict_mask` is False, will instead perform linear interpolation
-        following `mask` before performing baseline correction to prevent those issues.
 
     Attributes
     ----------
