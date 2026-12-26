@@ -229,8 +229,15 @@ def test_setup_polynomial_vandermonde(small_data, algorithm, vander_enum, includ
 
 def test_setup_polynomial_negative_polyorder_fails(small_data, algorithm):
     """Ensures a negative poly_order raises an exception."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='polynomial order must be greater than or equal'):
         algorithm._setup_polynomial(small_data, poly_order=-1)
+
+
+@pytest.mark.parametrize('poly_order', (0.5, 2.1, [1.1]))
+def test_setup_polynomial_float_polyorder_fails(small_data, algorithm, poly_order):
+    """Ensures a float poly_order raises an exception."""
+    with pytest.raises(TypeError, match='polynomial order must be an integer'):
+        algorithm._setup_polynomial(small_data, poly_order=poly_order)
 
 
 @pytest.mark.parametrize('half_window', (None, 2))
@@ -258,7 +265,14 @@ def test_setup_morphology(data_fixture, algorithm, half_window):
 @pytest.mark.parametrize('half_window', (-1, 0))
 def test_setup_morphology_bad_hw_fails(small_data, algorithm, half_window):
     """Ensures half windows less than 1 raises an exception."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='half_window must be greater'):
+        algorithm._setup_morphology(small_data, half_window=half_window)
+
+
+@pytest.mark.parametrize('half_window', (0.5, 5.3, [5.1]))
+def test_setup_morphology_float_hw_fails(small_data, algorithm, half_window):
+    """Ensures non integer half windows raise an exception."""
+    with pytest.raises(TypeError, match='half_window must be an integer'):
         algorithm._setup_morphology(small_data, half_window=half_window)
 
 
@@ -446,6 +460,20 @@ def test_setup_spline_too_high_diff_order(small_data, spline_degree, num_knots):
             small_data, weights=None, spline_degree=spline_degree, num_knots=num_knots,
             penalized=True, diff_order=diff_order
         )
+
+
+@pytest.mark.parametrize('spline_degree', (-1, -2))
+def test_setup_spline_negative_degree_fails(small_data, algorithm, spline_degree):
+    """Ensures a negative spline_degree raises an exception."""
+    with pytest.raises(ValueError, match='spline degree must be greater than or equal'):
+        algorithm._setup_spline(small_data, spline_degree=spline_degree)
+
+
+@pytest.mark.parametrize('spline_degree', (0.5, 2.1, [1.1]))
+def test_setup_spline_float_degree_fails(small_data, algorithm, spline_degree):
+    """Ensures a float spline_degree raises an exception."""
+    with pytest.raises(TypeError, match='spline degree must be an integer'):
+        algorithm._setup_spline(small_data, spline_degree=spline_degree)
 
 
 @pytest.mark.parametrize('num_knots', (0, 1))

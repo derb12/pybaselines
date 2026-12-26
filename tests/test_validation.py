@@ -337,7 +337,7 @@ def test_check_lam_twod_negative_failures(allow_zero):
 
 
 @pytest.mark.parametrize(
-    'half_window', (5, 5.0, [5], (5,), [[5]], np.array(5), np.array([5]), np.array([[5]]))
+    'half_window', (5, [5], (5,), [[5]], np.array(5), np.array([5]), np.array([[5]]))
 )
 def test_check_half_window(half_window):
     """Ensures scalar half-window values are correctly processed."""
@@ -364,14 +364,14 @@ def test_check_half_window_failures():
             _validation._check_half_window(half_window, allow_zero=True)
 
     # fails due to non-integer input
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match='half_window must be an integer'):
         _validation._check_half_window(5.01)
 
 
 @pytest.mark.parametrize(
     'half_window', (
-        5, 5.0, [5], (5,), [[5]], np.array(5), np.array([5]), np.array([[5]]),
-        np.array([5, 5]), [5, 5], [5.0, 5.0]
+        5, [5], (5,), [[5]], np.array(5), np.array([5]), np.array([[5]]),
+        np.array([5, 5]), [5, 5]
     )
 )
 def test_check_half_window_twod(half_window):
@@ -409,6 +409,32 @@ def test_check_half_window_twod_negative_failures(allow_zero):
                 _validation._check_half_window(
                     [half_window_1, half_window_2], allow_zero=allow_zero, two_d=True
                 )
+
+
+@pytest.mark.parametrize(
+    'half_window', (
+        5.0, [5, 5.5], (5.5,), [[5.5]], np.array(5.1), np.array([5.2]),
+        np.array([[5.1]]),
+        np.array([5, 5.]), [5., 5], [5.0, 5.0]
+    )
+)
+def test_check_half_window_twod_nonint_fails(half_window):
+    """Ensures a non-integer window fails for expected two_d outputs."""
+    with pytest.raises(TypeError, match='half_window must be an integer'):
+        _validation._check_half_window(half_window, two_d=True)
+
+
+@pytest.mark.parametrize(
+    'input_and_expected', (
+        (0, True), (-1, True), (1., False), ([1], True), ([1, 2], True),
+        (np.array([2]), True), (np.array([1, 2, 3]), True), (np.array([1., 2]), False),
+        ([[[1]]], True), ([[1], [2]], True), ([[1.], [2]], False)
+    )
+)
+def test_check_int(input_and_expected):
+    """Ensures _check_int works as expected."""
+    val, expected = input_and_expected
+    assert _validation._check_int(val) == expected
 
 
 @pytest.mark.parametrize('list_input', (True, False))

@@ -9,7 +9,8 @@ Created on December 9, 2021
 import numpy as np
 
 
-def _check_scalar(data, desired_length, fill_scalar=False, coerce_0d=True, **asarray_kwargs):
+def _check_scalar(data, desired_length, fill_scalar=False, coerce_0d=True, variable_name=None,
+                  **asarray_kwargs):
     """
     Checks if the input is scalar and potentially coerces it to the desired length.
 
@@ -29,6 +30,8 @@ def _check_scalar(data, desired_length, fill_scalar=False, coerce_0d=True, **asa
     coerce_0d : bool, optional
         If True (default) and `data` is an array-like with a single item, `output`
         will be a scalar. If False, `output` will also be an array with shape (1,).
+    variable_name : str or None, optional
+        If given, will display the variable name if an issue with validation occurs.
     **asarray_kwargs : dict
         Additional keyword arguments to pass to :func:`numpy.asarray`.
 
@@ -43,8 +46,15 @@ def _check_scalar(data, desired_length, fill_scalar=False, coerce_0d=True, **asa
     ------
     ValueError
         Raised if `data` is not a scalar and its length is not equal to `desired_length`.
+    TypeError
+        Raised if the `dtype` within `asarray_kwargs` is an integer type and the input
+        `data` is not.
 
     """
+    var_name = variable_name if variable_name is not None else 'value'
+    if np.issubdtype(asarray_kwargs.get('dtype', None), np.integer) and not _check_int(data):
+        raise TypeError(f'{var_name} must be an integer')
+
     output = np.asarray(data, **asarray_kwargs)
     ndim = output.ndim
     if ndim == 0:
@@ -68,7 +78,9 @@ def _check_scalar(data, desired_length, fill_scalar=False, coerce_0d=True, **asa
             # index with an empty tuple to get the single scalar while maintaining the numpy dtype
             output = output[()]
     elif desired_length is not None and len_output != desired_length:
-        raise ValueError(f'desired length was {desired_length} but instead got {len_output}')
+        raise ValueError(
+            f'desired length was {desired_length} but instead got {len_output} for {var_name}'
+        )
 
     return output, is_scalar
 
@@ -110,7 +122,10 @@ def _check_scalar_variable(value, allow_zero=False, variable_name='lam', two_d=F
     else:
         desired_length = 1
         fill_scalar = False
-    output = _check_scalar(value, desired_length, fill_scalar=fill_scalar, **asarray_kwargs)[0]
+    output = _check_scalar(
+        value, desired_length, fill_scalar=fill_scalar, variable_name=variable_name,
+        **asarray_kwargs
+    )[0]
     if allow_zero:
         operation = np.less
         text = 'greater than or equal to'
@@ -457,8 +472,6 @@ def _check_half_window(half_window, allow_zero=False, two_d=False):
     output_half_window = _check_scalar_variable(
         half_window, allow_zero, variable_name='half_window', two_d=two_d, dtype=np.intp
     )
-    if not two_d and output_half_window != half_window:
-        raise TypeError('half_window must be an integer')
 
     return output_half_window
 
@@ -569,3 +582,25 @@ def _check_spline_degree(spline_degree):
     """
     if None in _check_scalar(spline_degree, desired_length=2, fill_scalar=True)[0]:
         raise TypeError('spline_degree cannot be None')
+
+
+def _check_int(values):
+    """
+    Checks if the input value(s) are integers.
+
+    Parameters
+    ----------
+    values : int or array-like[int]
+        The value(s) to check.
+
+    Returns
+    -------
+    bool
+        True if all inputs within `values` are an integer type.
+
+    Notes
+    -----
+    Only checks the type so that type and size can be validated separately.
+
+    """
+    return np.issubdtype(np.asarray(values).dtype, np.integer)
