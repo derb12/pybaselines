@@ -21,6 +21,15 @@ from pybaselines._compat import _sparse_col_index, dia_object, diags, identity
 from .base_tests import get_2dspline_inputs
 
 
+def n_samples_invalid_context(n_samples):
+    """Gives the proper context wrapper for a given invalid n_samples."""
+    if isinstance(n_samples, float):
+        context = pytest.raises(TypeError, match='n_samples must be an integer')
+    else:
+        context = pytest.raises(ValueError, match='n_samples must be greater than or equal')
+    return context
+
+
 @pytest.mark.parametrize('shape', (100, (100, 11)))
 @pytest.mark.parametrize('use_generator', (True, False))
 def test_rademacher(shape, use_generator):
@@ -257,12 +266,9 @@ def test_pspline_effective_dimension_lam_extremes(data_fixture, diff_order, spli
 def test_whittaker_effective_dimension_stochastic_invalid_samples(data_fixture, n_samples):
     """Ensures a non-zero, non-positive `n_samples` input raises an exception."""
     x, y = data_fixture
-    weights = np.random.default_rng(0).normal(0.8, 0.05, y.shape)
-    weights = np.clip(weights, 0, 1).astype(float)
-
     penalized_system = _banded_utils.PenalizedSystem(x.size)
-    result_obj = results.WhittakerResult(penalized_system, weights=weights)
-    with pytest.raises(TypeError):
+    result_obj = results.WhittakerResult(penalized_system)
+    with n_samples_invalid_context(n_samples):
         result_obj.edf(n_samples=n_samples)
 
 
@@ -389,13 +395,10 @@ def test_pspline_stochastic_effective_dimension_invalid_samples(data_fixture, n_
     """Ensures a non-zero, non-positive `n_samples` input raises an exception."""
     x, y = data_fixture
     x = x.astype(float)
-    weights = np.random.default_rng(0).normal(0.8, 0.05, y.shape)
-    weights = np.clip(weights, 0, 1).astype(float)
-
     spline_basis = _spline_utils.SplineBasis(x)
     pspline = _spline_utils.PSpline(spline_basis)
-    result_obj = results.PSplineResult(pspline, weights)
-    with pytest.raises(TypeError):
+    result_obj = results.PSplineResult(pspline)
+    with n_samples_invalid_context(n_samples):
         result_obj.edf(n_samples=n_samples)
 
 
@@ -506,13 +509,10 @@ def test_pspline_two_d_effective_dimension_stochastic(data_fixture2d, num_knots,
 def test_pspline_two_d_stochastic_effective_dimension_invalid_samples(data_fixture2d, n_samples):
     """Ensures a non-zero, non-positive `n_samples` input raises an exception."""
     x, z, y = data_fixture2d
-    weights = np.random.default_rng(0).normal(0.8, 0.05, y.shape)
-    weights = np.clip(weights, 0, 1, dtype=float)
-
     spline_basis = SplineBasis2D(x, z, num_knots=10)
     pspline = PSpline2D(spline_basis)
-    result_obj = results.PSplineResult2D(pspline, weights)
-    with pytest.raises(TypeError):
+    result_obj = results.PSplineResult2D(pspline)
+    with n_samples_invalid_context(n_samples):
         result_obj.edf(n_samples=n_samples)
 
 
@@ -685,12 +685,9 @@ def test_whittaker_two_d_effective_dimension_stochastic(shape, diff_order, lam, 
 def test_whittaker_two_d_effective_dimension_stochastic_invalid_samples(small_data2d, n_samples,
                                                                         num_eigens):
     """Ensures a non-zero, non-positive `n_samples` input raises an exception."""
-    weights = np.random.default_rng(0).normal(0.8, 0.05, small_data2d.shape)
-    weights = np.clip(weights, 0, 1).astype(float)
-
     penalized_system = WhittakerSystem2D(small_data2d.shape, num_eigens=num_eigens)
-    result_obj = results.WhittakerResult2D(penalized_system, weights)
-    with pytest.raises(TypeError):
+    result_obj = results.WhittakerResult2D(penalized_system)
+    with n_samples_invalid_context(n_samples):
         result_obj.edf(n_samples=n_samples)
 
 

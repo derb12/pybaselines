@@ -12,7 +12,6 @@ import inspect
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
-import scipy
 
 from pybaselines import classification
 from pybaselines.utils import ParameterWarning, gaussian, whittaker_smooth
@@ -263,12 +262,6 @@ def test_haar_cwt_comparison_to_pywavelets(scale):
     The idea for the input array was adapted from a MATLAB example at
     https://www.mathworks.com/help/wavelet/gs/interpreting-continuous-wavelet-coefficients.html.
 
-    The squares of the two cwt arrays are compared since until scipy version 1.4, the
-    convolution was incorrectly done on the wavelet rather than the reversed wavelet,
-    and since the Haar wavelet is not symmetric, the output will be reversed of what
-    it should be and creates negative values instead of positive and vice versa. That
-    does not affect any calculations within pybaselines, so it is not a concern.
-
     """
     y = np.zeros(100)
     y[50] = 1
@@ -276,20 +269,35 @@ def test_haar_cwt_comparison_to_pywavelets(scale):
     haar_cwt = classification._cwt(y, classification._haar, [scale])[0]
     # test absolute tolerance rather than relative tolerance since
     # some values are very close to 0
-    assert_allclose(haar_cwt**2, PYWAVELETS_HAAR[scale]**2, 0, 1e-14)
-    try:
-        scipy_version = scipy.__version__.split('.')[:2]
-        major = int(scipy_version[0])
-        minor = int(scipy_version[1])
-        if major > 1 or (major == 1 and minor >= 4):
-            test_values = True
-        else:
-            test_values = False
-    except Exception:  # in case the version checking is wrong, then just ignore
-        test_values = False
+    assert_allclose(haar_cwt, PYWAVELETS_HAAR[scale], rtol=0, atol=1e-14)
 
-    if test_values:
-        assert_allclose(haar_cwt, PYWAVELETS_HAAR[scale], 0, 1e-14)
+
+@pytest.mark.parametrize('scale', (2.1, 5.))
+def test_haar_float_scale_fails(scale):
+    """Ensures a non integer scale raises an exception."""
+    with pytest.raises(TypeError, match='scale must be an integer'):
+        classification._haar(21, scale=scale)
+
+
+@pytest.mark.parametrize('scale', (0, -2))
+def test_haar_non_positive_scale_fails(scale):
+    """Ensures a scale less than 1 raises an exception."""
+    with pytest.raises(ValueError, match='scale must be greater than 0'):
+        classification._haar(21, scale=scale)
+
+
+@pytest.mark.parametrize('num_points', (52.1, [32.2]))
+def test_haar_float_num_points_fails(num_points):
+    """Ensures a non integer num_points raises an exception."""
+    with pytest.raises(TypeError, match='num_points must be an integer'):
+        classification._haar(num_points, scale=5)
+
+
+@pytest.mark.parametrize('num_points', (0, -2))
+def test_haar_non_positive_num_points_fails(num_points):
+    """Ensures a num_points less than 1 raises an exception."""
+    with pytest.raises(ValueError, match='num_points must be greater than 0'):
+        classification._haar(num_points)
 
 
 class ClassificationTester(BaseTester, InputWeightsMixin):

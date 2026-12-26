@@ -829,6 +829,7 @@ def test_estimate_window(small_data2d, two_d):
     if two_d:
         assert output.shape == (2,)
         assert isinstance(output, np.ndarray)
+        assert output.dtype == int
     else:
         assert isinstance(output, int)
 
@@ -888,6 +889,7 @@ def test_make_window(small_data2d, two_d):
         expected_window_int = [2 * half_window_int + 1] * 2
         output = utils._make_window(data, half_window_int)
         assert isinstance(output, list)
+        assert len(output) == 2
         assert_array_equal(output, expected_window_int)
 
 

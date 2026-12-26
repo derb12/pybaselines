@@ -343,7 +343,7 @@ def test_check_half_window(half_window):
     """Ensures scalar half-window values are correctly processed."""
     output_half_window = _validation._check_half_window(half_window)
     assert output_half_window == 5
-    assert isinstance(output_half_window, np.intp)
+    assert isinstance(output_half_window, int)
 
 
 def test_check_half_window_failures():
@@ -377,13 +377,13 @@ def test_check_half_window_failures():
 def test_check_half_window_twod(half_window):
     """Ensures _check_half_window works for two dimensional inputs when allowed."""
     output_half_window = _validation._check_half_window(half_window, two_d=True)
-    assert_allclose(output_half_window, np.array([5, 5], dtype=np.intp))
-    assert output_half_window.dtype == np.intp
+    assert_allclose(output_half_window, np.array([5, 5], dtype=int))
+    assert output_half_window.dtype == int
 
 
 def test_check_half_window_twod_allow_zero():
     """Ensures _check_half_window allows zero for two dimensional inputs when allowed."""
-    expected_output = np.array([0, 0], dtype=np.intp)
+    expected_output = np.array([0, 0], dtype=int)
 
     output = _validation._check_half_window(0, allow_zero=True, two_d=True)
     assert_allclose(output, expected_output, rtol=0, atol=1e-14)

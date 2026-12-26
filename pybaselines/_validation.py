@@ -470,8 +470,11 @@ def _check_half_window(half_window, allow_zero=False, two_d=False):
 
     """
     output_half_window = _check_scalar_variable(
-        half_window, allow_zero, variable_name='half_window', two_d=two_d, dtype=np.intp
+        half_window, allow_zero, variable_name='half_window', two_d=two_d, dtype=int
     )
+    if not two_d:
+        # easier to deal with pure ints rather than numpy ints in later calculations
+        output_half_window = int(output_half_window)
 
     return output_half_window
 

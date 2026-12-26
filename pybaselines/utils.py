@@ -890,7 +890,7 @@ def _make_window(y, half_window):
     ----------
     y : numpy.ndarray, shape (N,) or shape (M, N)
         The array of the measured data. Can be one or two dimensional.
-    half_window : int or numpy.ndarray([int, int]), optional
+    half_window : int or numpy.ndarray([int, int])
         The half window size to use for the operations.
 
     Returns

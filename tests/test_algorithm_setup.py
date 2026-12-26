@@ -240,7 +240,7 @@ def test_setup_polynomial_float_polyorder_fails(small_data, algorithm, poly_orde
         algorithm._setup_polynomial(small_data, poly_order=poly_order)
 
 
-@pytest.mark.parametrize('half_window', (None, 2))
+@pytest.mark.parametrize('half_window', (None, 2, np.int32(2), np.int64(2)))
 def test_setup_morphology(data_fixture, algorithm, half_window):
     """
     Ensures setup_morphology works as expected.
@@ -248,6 +248,7 @@ def test_setup_morphology(data_fixture, algorithm, half_window):
     Note that a half window of 2 was selected since it should not be the output
     of estimate_window; setup_morphology should just pass the half window back
     out if it was not None.
+
     """
     x, y = data_fixture
     y_out, half_window_out = algorithm._setup_morphology(y, half_window)
@@ -259,6 +260,7 @@ def test_setup_morphology(data_fixture, algorithm, half_window):
         assert half_window != estimate_window(y)
 
     assert half_window_out == half_window_expected
+    assert isinstance(half_window_out, int)
     assert y is y_out  # should not be modified by setup_morphology
 
 
@@ -302,14 +304,20 @@ def test_setup_polynomial_too_large_polyorder_fails(small_data, algorithm):
         algorithm._setup_polynomial(small_data, poly_order=np.array([1, 2]))
 
 
-def test_setup_smooth_shape(small_data, algorithm):
+@pytest.mark.parametrize('half_window', (None, 2, np.int32(2), np.int64(2)))
+@pytest.mark.parametrize('pad_type', (None, 'half', 'full'))
+def test_setup_smooth_shape(small_data, algorithm, half_window, pad_type):
     """Ensures output y is correctly padded."""
-    pad_length = 4
     y, output_half_window = algorithm._setup_smooth(
-        small_data, pad_length, pad_kwargs={'mode': 'edge'}
+        small_data, half_window, window_multiplier=1, pad_type=pad_type,
+        pad_kwargs={'mode': 'edge'}
     )
-    assert pad_length == output_half_window
-    assert y.shape[0] == small_data.shape[0] + 2 * pad_length
+    if half_window is None:
+        half_window_expected = estimate_window(small_data)
+    else:
+        half_window_expected = half_window
+    assert half_window_expected == output_half_window
+    assert isinstance(output_half_window, int)
 
 
 @pytest.mark.parametrize('input_half_window', (None, 5))
@@ -335,7 +343,7 @@ def test_setup_smooth_padding(small_data, algorithm, input_half_window, pad_type
     )
 
     assert output_half_window == expected_half_window
-    assert y.shape[0] == expected_shape
+    assert y.shape == (expected_shape,)
 
 
 @pytest.mark.parametrize('half_window', (-1, 0))
