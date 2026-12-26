@@ -1811,11 +1811,6 @@ def _haar(num_points, scale=2):
     wavelet : numpy.ndarray
         The Haar wavelet.
 
-    Raises
-    ------
-    TypeError
-        Raised if `scale` is not an integer.
-
     Notes
     -----
     This implementation is only designed to work for integer scales.
@@ -1828,8 +1823,9 @@ def _haar(num_points, scale=2):
     https://wikipedia.org/wiki/Haar_wavelet
 
     """
-    if not isinstance(scale, int):
-        raise TypeError('scale must be an integer for the Haar wavelet')
+    scale = _check_scalar_variable(scale, variable_name='scale', dtype=int)
+    num_points = _check_scalar_variable(num_points, variable_name='num_points', dtype=int)
+
     # to maintain symmetry, even scales should have even windows and odd
     # scales have odd windows
     odd_scale = scale % 2

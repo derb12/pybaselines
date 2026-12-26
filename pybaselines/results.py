@@ -14,6 +14,7 @@ from scipy.linalg import cholesky_banded
 from ._banded_linalg import _cholesky_inv_bands
 from ._banded_utils import _banded_to_sparse, _add_diagonals
 from ._compat import diags, _sparse_col_index
+from ._validation import _check_scalar_variable
 from .utils import _get_rng
 
 
@@ -252,11 +253,6 @@ class WhittakerResult:
             The trace of the hat matrix, denoting the effective degrees of freedom for
             the system.
 
-        Raises
-        ------
-        TypeError
-            Raised if `n_samples` is not an integer greater than or equal to 0.
-
         Notes
         -----
         For systems larger than ~1000 data points, it is heavily suggested to use stochastic
@@ -282,13 +278,14 @@ class WhittakerResult:
         # Erisman, A., et al. On Computing Certain Elements of the Inverse of a Sparse Matrix.
         # Communication of the ACM. (1975) 18(3), 177-179. https://doi.org/10.1145/360680.360704
 
+        n_samples = _check_scalar_variable(
+            n_samples, allow_zero=True, variable_name='n_samples', dtype=int
+        )
         if n_samples == 0:
             if self._trace is not None:
                 return self._trace
             use_analytic = True
         else:
-            if n_samples < 0 or not isinstance(n_samples, int):
-                raise TypeError('n_samples must be a non-negative integer')
             use_analytic = False
 
         if use_analytic:
@@ -539,11 +536,6 @@ class PSplineResult(WhittakerResult):
             The trace of the hat matrix, denoting the effective degrees of freedom for
             the system.
 
-        Raises
-        ------
-        TypeError
-            Raised if `n_samples` is not an integer greater than or equal to 0.
-
         References
         ----------
         Eilers, P., et al. Flexible Smoothing with B-splines and Penalties. Statistical Science,
@@ -557,14 +549,15 @@ class PSplineResult(WhittakerResult):
         Simplicity in Algorithms (SOSA), (2021), 142-155.
 
         """
+        n_samples = _check_scalar_variable(
+            n_samples, allow_zero=True, variable_name='n_samples', dtype=int
+        )
         if n_samples == 0:
             if self._trace is not None:
                 return self._trace
             use_analytic = True
             rhs_format = 'csc'
         else:
-            if n_samples < 0 or not isinstance(n_samples, int):
-                raise TypeError('n_samples must be a non-negative integer')
             use_analytic = False
             rhs_format = 'csr'
 
@@ -919,11 +912,6 @@ class WhittakerResult2D(WhittakerResult):
             The trace of the hat matrix, denoting the effective dimension for
             the system.
 
-        Raises
-        ------
-        TypeError
-            Raised if `n_samples` is not 0 and a non-positive integer.
-
         Notes
         -----
         If using eigendecomposition, the trace will be lower than the actual analytical trace.
@@ -943,13 +931,14 @@ class WhittakerResult2D(WhittakerResult):
         Simplicity in Algorithms (SOSA), (2021), 142-155.
 
         """
+        n_samples = _check_scalar_variable(
+            n_samples, allow_zero=True, variable_name='n_samples', dtype=int
+        )
         if n_samples == 0:
             if self._trace is not None:
                 return self._trace
             use_analytic = True
         else:
-            if n_samples < 0 or not isinstance(n_samples, int):
-                raise TypeError('n_samples must be a non-negative integer')
             use_analytic = False
 
         if not self._penalized_object._using_svd:

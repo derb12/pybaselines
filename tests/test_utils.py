@@ -162,7 +162,7 @@ def test_interp_inplace():
     # output should be the same object as the input y array
     assert output is y_calc
 
-    assert_allclose(y_calc, y_actual, 1e-12)
+    assert_allclose(y_calc, y_actual, rtol=1e-12)
 
 
 @pytest.mark.parametrize('scale', (1., 10., 0.557))
@@ -829,6 +829,7 @@ def test_estimate_window(small_data2d, two_d):
     if two_d:
         assert output.shape == (2,)
         assert isinstance(output, np.ndarray)
+        assert output.dtype == int
     else:
         assert isinstance(output, int)
 
@@ -840,6 +841,22 @@ def test_estimate_window(small_data2d, two_d):
     else:
         assert isinstance(output, int)
     assert_allclose(output_opt, output, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize('min_val', (1.1, 2.2))
+@pytest.mark.parametrize('max_val', (9.1, 11.2, 13))
+@pytest.mark.parametrize('step', (1.1, 2))
+@pytest.mark.parametrize('two_d', (True, False))
+def test_estimate_window_nonint_fails(small_data2d, two_d, min_val, max_val, step):
+    """Ensures estimate_window fails if given non-integer window values."""
+    data = small_data2d
+    if not two_d:
+        data = data.flatten()
+
+    with pytest.raises(TypeError, match='all window sizes must be integers'):
+        utils.estimate_window(
+            data, min_half_window=min_val, max_half_window=max_val, increment=step
+        )
 
 
 @pytest.mark.parametrize('two_d', (True, False))
@@ -872,6 +889,7 @@ def test_make_window(small_data2d, two_d):
         expected_window_int = [2 * half_window_int + 1] * 2
         output = utils._make_window(data, half_window_int)
         assert isinstance(output, list)
+        assert len(output) == 2
         assert_array_equal(output, expected_window_int)
 
 
@@ -1010,17 +1028,17 @@ def test_estimate_polyorder(list_input, input_x):
 def test_estimate_polyorder_failures(data_fixture):
     """Ensures expected exceptions are raised within estimate_polyorder."""
     x, y = data_fixture
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='min_value must be greater than or equal to 0'):
         utils.estimate_polyorder(y, x, min_value=-1)
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError, match='min_value must be an integer'):
         utils.estimate_polyorder(y, x, min_value=1.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='max_value must be greater than 0'):
         utils.estimate_polyorder(y, x, max_value=-1)
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError, match='max_value must be an integer'):
         utils.estimate_polyorder(y, x, max_value=1.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='max_value must be greater than min_value'):
         utils.estimate_polyorder(y, x, min_value=5, max_value=5)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='max_value must be greater than min_value'):
         utils.estimate_polyorder(y, x, min_value=5, max_value=4)
 
 

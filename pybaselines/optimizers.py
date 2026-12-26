@@ -17,7 +17,7 @@ import numpy as np
 
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._nd.optimizers import _OptimizersNDMixin
-from ._validation import _check_optional_array, _check_scalar
+from ._validation import _check_int, _check_optional_array, _check_scalar
 from .utils import _deprecate_kwarg, _get_edges, _sort_array, _wrss, gaussian
 
 
@@ -893,7 +893,7 @@ def _param_grid(min_value, max_value, step, polynomial_fit=False, min_size=1):
 
     """
     if polynomial_fit:
-        if any(not isinstance(val, int) for val in (min_value, max_value, step)):
+        if not _check_int((min_value, max_value, step)):
             raise TypeError((
                 'min_value, max_value, and step must all be integers when'
                 ' using a polynomial method'

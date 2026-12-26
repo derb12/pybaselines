@@ -262,6 +262,13 @@ def test_setup_polynomial_negative_polyorder_fails(small_data2d, algorithm):
         algorithm._setup_polynomial(small_data2d, poly_order=[-1, -1])
 
 
+@pytest.mark.parametrize('poly_order', (0.5, 2.1, [1.1], (2, 2.), (1.5, 3.1)))
+def test_setup_polynomial_float_polyorder_fails(small_data2d, algorithm, poly_order):
+    """Ensures a float poly_order raises an exception."""
+    with pytest.raises(TypeError, match='polynomial order must be an integer'):
+        algorithm._setup_polynomial(small_data2d, poly_order=poly_order)
+
+
 def test_setup_polynomial_too_large_polyorder_fails(small_data2d, algorithm):
     """Ensures an exception is raised if poly_order has more than two values."""
     with pytest.raises(ValueError):
@@ -297,25 +304,25 @@ def test_setup_polynomial_maxcross(small_data2d):
     assert algorithm._polynomial.max_cross is None
 
 
-def test_setup_polynomial_too_large_maxcross_fails(small_data2d, algorithm):
+@pytest.mark.parametrize('max_cross', ([1, 2], [1, 2, 3], np.array([1, 2])))
+def test_setup_polynomial_too_large_maxcross_fails(small_data2d, algorithm, max_cross):
     """Ensures an exception is raised if max_cross has more than one value."""
-    with pytest.raises(ValueError):
-        algorithm._setup_polynomial(small_data2d, max_cross=[1, 2], calc_vander=True)
-
-    with pytest.raises(ValueError):
-        algorithm._setup_polynomial(small_data2d, max_cross=[1, 2, 3], calc_vander=True)
-
-    with pytest.raises(ValueError):
-        algorithm._setup_polynomial(small_data2d, max_cross=np.array([1, 2]), calc_vander=True)
+    with pytest.raises(ValueError, match='desired length was 1'):
+        algorithm._setup_polynomial(small_data2d, max_cross=max_cross)
 
 
-def test_setup_polynomial_negative_maxcross_fails(small_data2d, algorithm):
+@pytest.mark.parametrize('max_cross', (-2, [-1]))
+def test_setup_polynomial_negative_maxcross_fails(small_data2d, algorithm, max_cross):
     """Ensures an exception is raised if max_cross is negative."""
-    with pytest.raises(ValueError):
-        algorithm._setup_polynomial(small_data2d, max_cross=[-1], calc_vander=True)
+    with pytest.raises(ValueError, match='max_cross must be greater than or equal'):
+        algorithm._setup_polynomial(small_data2d, max_cross=max_cross)
 
-    with pytest.raises(ValueError):
-        algorithm._setup_polynomial(small_data2d, max_cross=-2, calc_vander=True)
+
+@pytest.mark.parametrize('max_cross', (0.5, 2.1, [1.1]))
+def test_setup_polynomial_float_max_cross_fails(small_data, algorithm, max_cross):
+    """Ensures a float max_cross raises an exception."""
+    with pytest.raises(TypeError, match='max_cross must be an integer'):
+        algorithm._setup_polynomial(small_data, max_cross=max_cross)
 
 
 @pytest.mark.parametrize('half_window', (None, 2, (2, 2)))
@@ -343,7 +350,14 @@ def test_setup_morphology(data_fixture2d, algorithm, half_window):
 @pytest.mark.parametrize('half_window', (-1, 0))
 def test_setup_morphology_bad_hw_fails(small_data2d, algorithm, half_window):
     """Ensures half windows less than 1 raises an exception."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='half_window must be greater'):
+        algorithm._setup_morphology(small_data2d, half_window=half_window)
+
+
+@pytest.mark.parametrize('half_window', (0.5, 5.3, [5.1], [5, 5.1], np.array([2, 2.])))
+def test_setup_morphology_float_hw_fails(small_data2d, algorithm, half_window):
+    """Ensures non integer half windows raise an exception."""
+    with pytest.raises(TypeError, match='half_window must be an integer'):
         algorithm._setup_morphology(small_data2d, half_window=half_window)
 
 
@@ -525,6 +539,20 @@ def test_setup_spline_too_high_diff_order(small_data2d, spline_degree, num_knots
             small_data2d, weights=None, spline_degree=spline_degree, num_knots=num_knots,
             penalized=True, diff_order=diff_order
         )
+
+
+@pytest.mark.parametrize('spline_degree', (-1, -2, [-1, 1]))
+def test_setup_spline_negative_degree_fails(small_data2d, algorithm, spline_degree):
+    """Ensures a negative spline_degree raises an exception."""
+    with pytest.raises(ValueError, match='spline degree must be greater than or equal'):
+        algorithm._setup_spline(small_data2d, spline_degree=spline_degree)
+
+
+@pytest.mark.parametrize('spline_degree', (0.5, 2.1, [1.1], [2, 2.0], [3.1, 3]))
+def test_setup_spline_float_degree_fails(small_data2d, algorithm, spline_degree):
+    """Ensures a float spline_degree raises an exception."""
+    with pytest.raises(TypeError, match='spline degree must be an integer'):
+        algorithm._setup_spline(small_data2d, spline_degree=spline_degree)
 
 
 @pytest.mark.parametrize('num_knots', (0, 1))

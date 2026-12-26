@@ -470,11 +470,12 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         assert_allclose(params['rmse'].min(), 0.001, rtol=1e-15, atol=0.0005)
 
 
-def test_param_grid():
+@pytest.mark.parametrize('dtype', (int, np.int32, np.int64))
+def test_param_grid(dtype):
     """Ensures basic functionality of _param_grid."""
-    min_value = 1
-    max_value = 5
-    step = 1
+    min_value = dtype(1)
+    max_value = dtype(5)
+    step = dtype(1)
 
     expected_values = np.arange(min_value, max_value, step)
     output = optimizers._param_grid(min_value, max_value, step, polynomial_fit=True)

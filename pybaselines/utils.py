@@ -24,7 +24,8 @@ from ._banded_utils import difference_matrix as _difference_matrix
 from ._compat import jit
 from ._spline_utils import PSpline, SplineBasis
 from ._validation import (
-    _check_array, _check_optional_array, _check_scalar, _get_row_col_values, _yx_arrays
+    _check_array, _check_int, _check_optional_array, _check_scalar, _check_scalar_variable,
+    _get_row_col_values, _yx_arrays
 )
 
 
@@ -803,6 +804,11 @@ def estimate_window(data, increment=1, max_hits=3, window_tol=1e-6,
         output is a single integer, and if `data` is two dimensional, the output
         is an array of two integers.
 
+    Raises
+    ------
+    TypeError
+        Raised if `min_half_window`, `max_half_window`, or `increment` are not integers.
+
     Notes
     -----
     May only provide good results for some morphological algorithms, so use with
@@ -820,6 +826,8 @@ def estimate_window(data, increment=1, max_hits=3, window_tol=1e-6,
     if min_half_window is None:
         min_half_window = 1
 
+    if not _check_int((min_half_window, max_half_window, increment)):
+        raise TypeError('all window sizes must be integers')
     y_dims = y.ndim
     # TODO would it be better to allow padding the data?
     opening = grey_opening(y, [2 * min_half_window + 1] * y_dims)
@@ -882,7 +890,7 @@ def _make_window(y, half_window):
     ----------
     y : numpy.ndarray, shape (N,) or shape (M, N)
         The array of the measured data. Can be one or two dimensional.
-    half_window : int or numpy.ndarray([int, int]), optional
+    half_window : int or numpy.ndarray([int, int])
         The half window size to use for the operations.
 
     Returns
@@ -1339,11 +1347,11 @@ def estimate_polyorder(data, x_data=None, min_value=1, max_value=10):
 
     """
     # TODO can this also work for 2D data, and if it can, are the results good?
-    if not isinstance(min_value, int) or min_value < 0:
-        raise ValueError('min_value must be a non-negative integer')
-    if not isinstance(max_value, int) or max_value < 0:
-        raise ValueError('min_value must be a non-negative integer')
-    elif max_value <= min_value:
+    min_value = _check_scalar_variable(
+        min_value, variable_name='min_value', dtype=int, allow_zero=True
+    )
+    max_value = _check_scalar_variable(max_value, variable_name='max_value', dtype=int)
+    if max_value <= min_value:
         raise ValueError('max_value must be greater than min_value')
 
     y, x = _yx_arrays(data, x_data)

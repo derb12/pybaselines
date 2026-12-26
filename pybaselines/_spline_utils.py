@@ -49,7 +49,7 @@ from ._banded_utils import (
     PenalizedSystem, _add_diagonals, _lower_to_full, _sparse_to_banded
 )
 from ._compat import _HAS_NUMBA, dia_object, jit
-from ._validation import _check_array
+from ._validation import _check_array, _check_scalar_variable
 
 
 # adapted from scipy (scipy/interpolate/_bspl.pyx/find_interval); see license above
@@ -354,17 +354,17 @@ class SplineBasis:
             (``num_knots + spline_degree - 1``).
 
         """
-        if spline_degree < 0:
-            raise ValueError('spline degree must be >= 0')
+        self.spline_degree = _check_scalar_variable(
+            spline_degree, allow_zero=True, variable_name='spline degree', dtype=int
+        )
 
         self.x = _check_array(
             x, dtype=float, order='C', check_finite=check_finite, ensure_1d=True
         )
         self._x_len = len(x)
-        self.knots = _spline_knots(self.x, num_knots, spline_degree, True)
-        self.spline_degree = spline_degree
+        self.knots = _spline_knots(self.x, num_knots, self.spline_degree, True)
         self.num_knots = num_knots
-        self.basis = BSpline.design_matrix(self.x, self.knots, spline_degree)
+        self.basis = BSpline.design_matrix(self.x, self.knots, self.spline_degree)
         self._num_bases = self.basis.shape[1]
 
     def same_basis(self, num_knots=100, spline_degree=3):
