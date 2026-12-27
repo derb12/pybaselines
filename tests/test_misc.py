@@ -80,7 +80,8 @@ class TestInterpPts(MiscTester):
             self.class_func(data=self.y, **self.kwargs)
 
 
-@pytest.mark.filterwarnings('ignore', category=FutureWarning, match='The default lam_0')
+@pytest.mark.filterwarnings('ignore:The default "tol"')
+@pytest.mark.filterwarnings('ignore:The default lam_0')
 class TestBeads(MiscTester, ConvergenceMixin):
     """Class for testing beads baseline."""
 
@@ -312,6 +313,17 @@ class TestBeads(MiscTester, ConvergenceMixin):
             context = pytest.warns(FutureWarning, match='The default lam_0, lam_1')
         with context:
             self.class_func(self.y, **kwargs)
+
+    @ensure_deprecation(2, 0)
+    def test_tol_default_change(self):
+        """Ensures a warning is emitted if tol is not specified."""
+        with pytest.warns(FutureWarning, match='The default "tol"'):
+            fit, params = self.class_func(self.y, lam_0=1, lam_1=1, lam_2=1)
+        # should be equivalent to tol=1e-2
+        fit_2, params_2 = self.class_func(self.y, lam_0=1, lam_1=1, lam_2=1, tol=1e-2)
+
+        assert_allclose(fit, fit_2, rtol=1e-14, atol=1e-16)
+        assert_allclose(params['signal'], params_2['signal'], rtol=1e-14, atol=1e-16)
 
 
 def test_banded_dot_banded():

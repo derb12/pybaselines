@@ -151,7 +151,7 @@ class _Misc(_Algorithm):
 
     @_Algorithm._handle_io(sort_keys=('signal',))
     def beads(self, data, freq_cutoff=0.005, lam_0=_NoInput, lam_1=_NoInput, lam_2=_NoInput,
-              asymmetry=6.0, filter_type=1, cost_function=2, max_iter=50, tol=1e-2, eps_0=1e-6,
+              asymmetry=6.0, filter_type=1, cost_function=2, max_iter=50, tol=_NoInput, eps_0=1e-6,
               eps_1=1e-6, fit_parabola=True, smooth_half_window=None, alpha=1., parabola_len=3):
         r"""
         Baseline estimation and denoising with sparsity (BEADS).
@@ -192,7 +192,7 @@ class _Misc(_Algorithm):
             .. versionchanged:: 1.3.0
                 If not set, a FutureWarning is emitted. Default value will change from 1.0
                 to None in version 2.0, which will calculate its value based on the L1 norm
-                of `data`. See notes below for more details..
+                of `data`. See notes below for more details.
 
         lam_1 : float, optional
             The regularization parameter for the first derivative of the signal. Larger values
@@ -201,7 +201,7 @@ class _Misc(_Algorithm):
             .. versionchanged:: 1.3.0
                 If not set, a FutureWarning is emitted. Default value will change from 1.0
                 to None in version 2.0, which will calculate its value based on the L1 norm
-                of `data`. See notes below for more details..
+                of `data`. See notes below for more details.
 
         lam_2 : float, optional
             The regularization parameter for the second derivative of the signal. Larger values
@@ -210,7 +210,7 @@ class _Misc(_Algorithm):
             .. versionchanged:: 1.3.0
                 If not set, a FutureWarning is emitted. Default value will change from 1.0
                 to None in version 2.0, which will calculate its value based on the L1 norm
-                of `data`. See notes below for more details..
+                of `data`. See notes below for more details.
 
         asymmetry : float, optional
             A number greater than 0 that determines the weighting of negative values
@@ -230,6 +230,11 @@ class _Misc(_Algorithm):
             The maximum number of iterations. Default is 50.
         tol : float, optional
             The exit criteria. Default is 1e-2.
+
+            .. versionchanged:: 1.3.0
+                If not set, a FutureWarning is emitted. Default value will change from 1e-2
+                to 1e-3 in version 2.0.
+
         eps_0 : float, optional
             The cutoff threshold between absolute loss and quadratic loss. Values in the signal
             with absolute value less than `eps_0` will have quadratic loss. Default is 1e-6.
@@ -373,6 +378,13 @@ class _Misc(_Algorithm):
         eps_1 = max(eps_1, np.finfo(float).eps)
         if smooth_half_window is None:
             smooth_half_window = 0
+        if tol is _NoInput:
+            warnings.warn(
+                ('The default "tol" will change from 1e-2 to 1e-3 in version 2.0. To '
+                 'silence this warning, set the value for tol.'),
+                FutureWarning, stacklevel=3
+            )
+            tol = 1e-2
 
         lam_0, lam_1, lam_2 = _process_lams(y, alpha, lam_0, lam_1, lam_2)
         baseline, params = _beads(
@@ -1218,7 +1230,7 @@ def _beads(y, freq_cutoff=0.005, lam_0=1.0, lam_1=1.0, lam_2=1.0, asymmetry=6,
 
 @_misc_wrapper
 def beads(data, freq_cutoff=0.005, lam_0=_NoInput, lam_1=_NoInput, lam_2=_NoInput, asymmetry=6.0,
-          filter_type=1, cost_function=2, max_iter=50, tol=1e-2, eps_0=1e-6,
+          filter_type=1, cost_function=2, max_iter=50, tol=_NoInput, eps_0=1e-6,
           eps_1=1e-6, fit_parabola=True, smooth_half_window=None, x_data=None,
           alpha=1., parabola_len=3):
     r"""

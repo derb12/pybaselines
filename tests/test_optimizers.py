@@ -218,7 +218,8 @@ class TestOptimizeExtendedRange(OptimizersTester, OptimizerInputWeightsMixin):
         super().test_input_weights(side=side)
 
     @ensure_deprecation(2, 0)  # remove the beads warnings filter after version 2.0
-    @pytest.mark.filterwarnings('ignore', category=FutureWarning, match='The default lam_0')
+    @pytest.mark.filterwarnings('ignore:The default "tol"')
+    @pytest.mark.filterwarnings('ignore:The default lam_0')
     @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
     @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.parametrize(
@@ -967,7 +968,8 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
             assert self.y.shape == output[1]['method_params']['alpha'].shape
 
     @ensure_deprecation(2, 0)  # remove the beads warnings filter after version 2.0
-    @pytest.mark.filterwarnings('ignore', category=FutureWarning, match='The default lam_0')
+    @pytest.mark.filterwarnings('ignore:The default "tol"')
+    @pytest.mark.filterwarnings('ignore:The default lam_0')
     @pytest.mark.parametrize('opt_method', ('V-curve', 'L-curve', 'U-Curve', 'GCV'))
     def test_beads(self, opt_method):
         """Ensures beads is also supported for L-curve based optimization methods."""
