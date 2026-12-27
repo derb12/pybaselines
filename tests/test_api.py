@@ -132,6 +132,8 @@ class TestBaseline:
         cls.y = None
         cls.algorithm = None
 
+    @ensure_deprecation(2, 0)  # remove the beads warnings filter after version 2.0
+    @pytest.mark.filterwarnings('ignore', category=FutureWarning, match='The default lam_0')
     @ensure_deprecation(1, 5)  # remove the warnings filters after version 1.5
     @pytest.mark.filterwarnings('ignore:"penalized_poly" is deprecated')
     @pytest.mark.filterwarnings('ignore:"poly" is deprecated')
@@ -221,6 +223,8 @@ class TestBaseline:
         with pytest.raises(AttributeError):
             self.algorithm._get_method('aaaaaaaaaaaaa')
 
+    @ensure_deprecation(2, 0)  # remove the beads warnings filter after version 2.0
+    @pytest.mark.filterwarnings('ignore', category=FutureWarning, match='The default lam_0')
     @pytest.mark.parametrize('input_x', (True, False))
     def test_ensure_pickleable(self, input_x):
         """Ensures that Baseline objects are able to be pickled for all baseline types.

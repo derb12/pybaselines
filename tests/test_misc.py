@@ -6,6 +6,7 @@ Created on March 20, 2021
 
 """
 
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -79,6 +80,7 @@ class TestInterpPts(MiscTester):
             self.class_func(data=self.y, **self.kwargs)
 
 
+@pytest.mark.filterwarnings('ignore', category=FutureWarning, match='The default lam_0')
 class TestBeads(MiscTester, ConvergenceMixin):
     """Class for testing beads baseline."""
 
@@ -114,10 +116,14 @@ class TestBeads(MiscTester, ConvergenceMixin):
         # banded beads function always works, just is slower when numba is not installed
         fitter = self.algorithm_base()
         with mock.patch.object(misc, '_HAS_NUMBA', not misc._HAS_NUMBA):
-            output_1, params_1 = fitter.beads(self.y, cost_function=cost_function)
+            output_1, params_1 = fitter.beads(
+                self.y, cost_function=cost_function, lam_0=None, lam_1=None, lam_2=None
+            )
         if not banded_factorization:
             fitter.banded_solver = 4  # will use sparse factorization
-        output_2, params_2 = fitter.beads(self.y, cost_function=cost_function)
+        output_2, params_2 = fitter.beads(
+            self.y, cost_function=cost_function, lam_0=None, lam_1=None, lam_2=None
+        )
 
         assert_allclose(output_1, output_2, rtol=5e-6, atol=1e-10)
         assert_allclose(params_1['signal'], params_2['signal'], rtol=3e-4, atol=1e-10)
@@ -156,12 +162,17 @@ class TestBeads(MiscTester, ConvergenceMixin):
         with pytest.raises(ValueError):
             self.class_func(self.y, lam_0=lams[0], lam_1=lams[1], lam_2=lams[2])
 
-    @pytest.mark.parametrize('zero_lam', [0, 1, 2])
+    @pytest.mark.parametrize('zero_lam', [0, 1, 2, 'all'])
     def test_zero_lam_passes(self, zero_lam):
         """Ensures that a zero-valued regularization parameter passes."""
-        lams = [1, 1, 1]
-        lams[zero_lam] = 0
-        self.class_func(self.y, lam_0=lams[0], lam_1=lams[1], lam_2=lams[2])
+        if zero_lam == 'all':
+            lams = [0, 0, 0]
+            with pytest.raises(ValueError, match='at least one lam value must be non-zero'):
+                self.class_func(self.y, lam_0=lams[0], lam_1=lams[1], lam_2=lams[2])
+        else:
+            lams = [1, 1, 1]
+            lams[zero_lam] = 0
+            self.class_func(self.y, lam_0=lams[0], lam_1=lams[1], lam_2=lams[2])
 
     def test_array_lam_fails(self):
         """Ensures array-like lam_[0, 1, 2] values raise an exception."""
@@ -284,6 +295,23 @@ class TestBeads(MiscTester, ConvergenceMixin):
 
         assert_allclose(fit, expected_output[:, 0], rtol=baseline_rtol, atol=1e-12)
         assert_allclose(params['signal'], expected_output[:, 1], rtol=signal_rtol, atol=1e-10)
+
+    @ensure_deprecation(2, 0)
+    @pytest.mark.parametrize('lam_0', (1., None, False))
+    @pytest.mark.parametrize('lam_1', (1., None, False))
+    @pytest.mark.parametrize('lam_2', (1., None, False))
+    def test_lam_default_change(self, lam_0, lam_1, lam_2):
+        """Ensures a warning is emitted if any lam value is not specified."""
+        kwargs = {}
+        for i, val in enumerate((lam_0, lam_1, lam_2)):
+            if val is not False:
+                kwargs[f'lam_{i}'] = val
+        if len(kwargs) == 3:
+            context = nullcontext()
+        else:
+            context = pytest.warns(FutureWarning, match='The default lam_0, lam_1')
+        with context:
+            self.class_func(self.y, **kwargs)
 
 
 def test_banded_dot_banded():
@@ -720,20 +748,27 @@ def test_process_lams(data_fixture, alpha):
     assert_allclose(output3[2], lam_2, rtol=1e-14, atol=1e-14)
 
 
-def test_process_lams_non_positive_alpha(data_fixture):
+@pytest.mark.parametrize('alpha', (0, -1.))
+def test_process_lams_non_positive_alpha(data_fixture, alpha):
     """Ensures non-positive alpha values raise an error."""
     x, y = data_fixture
-    with pytest.raises(ValueError):
-        misc._process_lams(y, alpha=0, lam_0=1, lam_1=1, lam_2=1)
-    with pytest.raises(ValueError):
-        misc._process_lams(y, alpha=-1., lam_0=1, lam_1=1, lam_2=1)
+    with pytest.raises(ValueError, match='alpha must be greater than 0'):
+        misc._process_lams(y, alpha=alpha, lam_0=1, lam_1=1, lam_2=1)
+
+
+@pytest.mark.parametrize('alpha', ([1, 2], np.array([1, 2, 3, 4])))
+def test_process_lams_array_alpha_fails(data_fixture, alpha):
+    """Ensures a non-scalar alpha raise an error."""
+    x, y = data_fixture
+    with pytest.raises(ValueError, match='desired length was 1'):
+        misc._process_lams(y, alpha=alpha, lam_0=1, lam_1=1, lam_2=1)
 
 
 def test_process_lams_all_zero(data_fixture):
     """Ensures an error is raised if all three lam values are zero."""
     x, y = data_fixture
-    with pytest.raises(ValueError):
-        misc._process_lams(y, alpha=0, lam_0=0, lam_1=0, lam_2=0)
+    with pytest.raises(ValueError, match='at least one lam value must be non-zero'):
+        misc._process_lams(y, alpha=1, lam_0=0, lam_1=0, lam_2=0)
 
 
 @pytest.mark.parametrize('negative_lam', [0, 1, 2])

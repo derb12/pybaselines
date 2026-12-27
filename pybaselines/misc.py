@@ -76,8 +76,8 @@ from scipy.sparse.linalg import splu, spsolve
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._banded_utils import _banded_dot_vector, _banded_to_sparse
 from ._compat import _HAS_NUMBA, dia_object, jit
-from ._validation import _check_array, _check_lam, _check_scalar
-from .utils import relative_difference
+from ._validation import _check_array, _check_lam, _check_scalar, _check_scalar_variable
+from .utils import relative_difference, _NoInput
 
 
 class _Misc(_Algorithm):
@@ -150,8 +150,8 @@ class _Misc(_Algorithm):
         return baseline, {}
 
     @_Algorithm._handle_io(sort_keys=('signal',))
-    def beads(self, data, freq_cutoff=0.005, lam_0=None, lam_1=None, lam_2=None, asymmetry=6.0,
-              filter_type=1, cost_function=2, max_iter=50, tol=1e-2, eps_0=1e-6,
+    def beads(self, data, freq_cutoff=0.005, lam_0=_NoInput, lam_1=_NoInput, lam_2=_NoInput,
+              asymmetry=6.0, filter_type=1, cost_function=2, max_iter=50, tol=1e-2, eps_0=1e-6,
               eps_1=1e-6, fit_parabola=True, smooth_half_window=None, alpha=1., parabola_len=3):
         r"""
         Baseline estimation and denoising with sparsity (BEADS).
@@ -187,27 +187,30 @@ class _Misc(_Algorithm):
             0 < `freq_cutoff` < 0.5. Default is 0.005.
         lam_0 : float, optional
             The regularization parameter for the signal values. Larger values give a higher
-            penalty. Default is None, which will calculate its value based on the L1 norm
-            of `data`. See notes below for more details.
+            penalty.
 
             .. versionchanged:: 1.3.0
-                Default value changed from 1.0 to None.
+                If not set, a FutureWarning is emitted. Default value will change from 1.0
+                to None in version 2.0, which will calculate its value based on the L1 norm
+                of `data`. See notes below for more details..
 
         lam_1 : float, optional
             The regularization parameter for the first derivative of the signal. Larger values
-            give a higher penalty. Default is None, which will calculate its value based on the
-            L1 norm of the first derivative of `data`. See notes below for more details.
+            give a higher penalty.
 
             .. versionchanged:: 1.3.0
-                Default value changed from 1.0 to None.
+                If not set, a FutureWarning is emitted. Default value will change from 1.0
+                to None in version 2.0, which will calculate its value based on the L1 norm
+                of `data`. See notes below for more details..
 
         lam_2 : float, optional
             The regularization parameter for the second derivative of the signal. Larger values
-            give a higher penalty. Default is None, which will calculate its value based on the
-            L1 norm of the second derivative of `data`. See notes below for more details.
+            give a higher penalty.
 
             .. versionchanged:: 1.3.0
-                Default value changed from 1.0 to None.
+                If not set, a FutureWarning is emitted. Default value will change from 1.0
+                to None in version 2.0, which will calculate its value based on the L1 norm
+                of `data`. See notes below for more details..
 
         asymmetry : float, optional
             A number greater than 0 that determines the weighting of negative values
@@ -334,7 +337,9 @@ class _Misc(_Algorithm):
         >>> # plot empty data to ax2 so colors for ax1 and ax2 match
         >>> ax2.plot(x, np.full_like(y, np.nan))
         >>> for i, alpha in enumerate((0.1, 1, 10, 100, 1000)):
-        ...     fit, params = baseline_fitter.beads(y, alpha=alpha)
+        ...     fit, params = baseline_fitter.beads(
+        ...         y, alpha=alpha, lam_0=None, lam_1=None, lam_2=None, tol=1e-3
+        ...     )
         ...     ax1.plot(x, fit, label=f'alpha={alpha}')
         ...     ax2.plot(x, params['signal'], label=f'alpha={alpha}')
         >>> ax1.legend()
@@ -987,9 +992,20 @@ def _process_lams(y, alpha, lam_0, lam_1, lam_2):
         (BEADS). Chemometrics and Intelligent Laboratory Systems, 2014, 139, 156-167.
 
     """
-    if alpha <= 0:
-        raise ValueError('alpha must be greater than 0')
+    alpha = _check_scalar_variable(alpha, variable_name='alpha', dtype=float)
     input_lams = [lam_0, lam_1, lam_2]
+    emit_warning = False
+    for i, lam in enumerate(input_lams):
+        if lam is _NoInput:
+            input_lams[i] = 1.  # noqa: B909
+            emit_warning = True
+    if emit_warning:
+        warnings.warn(
+            ('The default lam_0, lam_1, and lam_2 values will change from 1.0 to None in '
+             'version 2.0, which will compute their values based on the input "alpha". To '
+             'silence this warning, set the values for lam_0, lam_1, and lam_2.'),
+            FutureWarning, stacklevel=3
+        )
     if None not in input_lams:
         output_lams = [_check_lam(lam, allow_zero=True) for lam in input_lams]
         if all(val == 0 for val in output_lams):
@@ -1201,7 +1217,7 @@ def _beads(y, freq_cutoff=0.005, lam_0=1.0, lam_1=1.0, lam_2=1.0, asymmetry=6,
 
 
 @_misc_wrapper
-def beads(data, freq_cutoff=0.005, lam_0=None, lam_1=None, lam_2=None, asymmetry=6.0,
+def beads(data, freq_cutoff=0.005, lam_0=_NoInput, lam_1=_NoInput, lam_2=_NoInput, asymmetry=6.0,
           filter_type=1, cost_function=2, max_iter=50, tol=1e-2, eps_0=1e-6,
           eps_1=1e-6, fit_parabola=True, smooth_half_window=None, x_data=None,
           alpha=1., parabola_len=3):

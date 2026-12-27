@@ -47,6 +47,16 @@ class MaskInterpolationWarning(UserWarning):
     """Issued when a method does not support masking so interpolation is used to fill values."""
 
 
+class _NoInput_:
+    """Sentinel to represent no value specified."""
+
+    def __repr__(self):
+        return 'NoInput'
+
+
+_NoInput = _NoInput_()
+
+
 def relative_difference(old, new, norm_order=None):
     """
     Calculates the relative difference, ``(norm(new-old) / norm(old))``, of two values.

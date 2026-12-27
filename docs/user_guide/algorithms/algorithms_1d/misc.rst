@@ -129,7 +129,8 @@ The calculated baseline, :math:`v`, upon convergence of calculating the pure sig
     for i, (ax, y) in enumerate(zip(axes, data)):
         alpha, asymmetry, freq_cutoff = fit_params[i]
         baseline, params = baseline_fitter.beads(
-            y, freq_cutoff=freq_cutoff, alpha=alpha, asymmetry=asymmetry, tol=1e-3
+            y, freq_cutoff=freq_cutoff, alpha=alpha, asymmetry=asymmetry, tol=1e-3,
+            lam_0=None, lam_1=None, lam_2=None
         )
         ax.plot(baseline, 'g--')
 
@@ -147,7 +148,8 @@ of the beads method by accessing the 'signal' key in the output parameters.
     for i, (ax, y) in enumerate(zip(axes, data)):
         alpha, asymmetry, freq_cutoff = fit_params[i]
         baseline, params = baseline_fitter.beads(
-            y, freq_cutoff=freq_cutoff, alpha=alpha, asymmetry=asymmetry, tol=1e-3
+            y, freq_cutoff=freq_cutoff, alpha=alpha, asymmetry=asymmetry, tol=1e-3,
+            lam_0=None, lam_1=None, lam_2=None
         )
 
         ax.clear()  # remove the old plots in the axis
