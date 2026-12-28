@@ -13,7 +13,6 @@ from pathlib import Path
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
-from scipy import stats
 
 from pybaselines import polynomial
 from pybaselines.utils import ParameterWarning
@@ -552,10 +551,11 @@ class TestLoess(IterativePolynomialTester, RecreationMixin, WeightMaskingMixin):
         with pytest.raises(AssertionError):
             assert_allclose(params2['weights'], params['weights'], rtol=1e-1, atol=1e-1)
 
-    def test_incorrect_sigma_func_fails(self):
-        """Ensures an exception is raised if input sigma_func does not return a float."""
-        with pytest.raises(TypeError, match='"sigma_func" must return a float'):
-            self.class_func(self.y, sigma_func=lambda vals: 'a')
+    @pytest.mark.parametrize('sigma_func', (lambda vals: 'a', lambda vals: -1.5))
+    def test_incorrect_sigma_func_fails(self, sigma_func):
+        """Ensures an exception is raised if input sigma_func does not return a positive float."""
+        with pytest.raises(TypeError, match='"sigma_func" must return a positive float'):
+            self.class_func(self.y, sigma_func=sigma_func)
 
     def test_zero_sigma_exits(self):
         """Ensures the method exits early when the calculated noise sigma is ~0.
@@ -931,47 +931,7 @@ class TestGoldindec(PolynomialTester, WeightMaskingMixin, ConvergenceMixin):
             self.class_func(self.y, peak_ratio=peak_ratio)
 
 
-@pytest.mark.parametrize(
-    'residual', (np.arange(100), -np.arange(100), np.linspace(-100, 100, 100))
-)
-@pytest.mark.parametrize('scale', (-3, 0.01, 1, 3, 50))
-@pytest.mark.parametrize('symmetric', (True, False))
-def test_tukey_square(residual, scale, symmetric):
-    """
-    Tests the Tukey square (sqrt of Tukey's bisquare) weighting for loess.
 
-    Note for future, a negative scale is included to ensure it has no effect since it is
-    squared in the weighting.
-
-    """
-    weights = polynomial._tukey_square(residual, scale, symmetric)
-
-    assert np.all(weights >= 0)
-    assert np.all(weights <= 1)
-
-    if not symmetric:
-        assert np.all(weights[residual < 0] == 1)
-
-    # ensure that skipping the second squaring part of Tukey's bisquare does not change
-    # the weights
-    assert_allclose(weights, np.sqrt(weights**2))
-
-
-@pytest.mark.parametrize(
-    'values', (np.arange(10), np.linspace(-10, 10), np.full(10, 1))
-)
-def test_median_absolute_value(values):
-    """Tests the median absolute values function."""
-    mav_calc = polynomial._median_absolute_value(values)
-    mav_actual = np.median(np.abs(values)) / 0.6744897501960817
-
-    assert_allclose(mav_calc, mav_actual, rtol=1e-14, atol=1e-14)
-
-    # also compare against scipy, set center to 0 to make the MAD into MAV
-    mav_scipy = stats.median_abs_deviation(
-        values, scale='normal', center=lambda *args, **kwargs: 0
-    )
-    assert_allclose(mav_calc, mav_scipy, rtol=1e-14, atol=1e-14)
 
 
 def test_loess_solver():

@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Contains various weighting schemes used in pybaselines."""
+"""Contains various weighting schemes used in pybaselines.
+
+Created on November 29, 2021
+@author: Donald Erb
+
+"""
 
 from functools import wraps
 import warnings
@@ -7,7 +12,7 @@ import warnings
 import numpy as np
 from scipy.special import erfcx, expit
 
-from .utils import ParameterWarning, gaussian, _wrss
+from .utils import ParameterWarning, gaussian, _median_absolute_value, _wrss
 from ._compat import _np_ge_2
 
 
@@ -642,7 +647,7 @@ def _quantile(residual, quantile, eps=None):
         The quantile value.
     eps : float, optional
         A small value added to the square of `residual` to prevent dividing by 0.
-        Default is None, which uses `(1e-4 * max(abs(residual)))**2`.
+        Default is None, which uses ``(1e-4 * max(abs(residual)))**2``.
 
     Returns
     -------
@@ -899,3 +904,89 @@ def _em(residual, sigma, fraction_noise, fraction_positive, symmetric):
         new_fraction_positive = positive_sum / total_sum
 
     return posterior_prob_noise, new_sigma, new_fraction_noise, new_fraction_positive
+
+
+@masked_weighting
+def _tukey_square(residual, scale=3, symmetric=False, sigma_func=None):
+    """
+    The square root of Tukey's bisquare function.
+
+    Parameters
+    ----------
+    residual : numpy.ndarray, shape (N,) or (M, N)
+        The residual array of the fit.
+    scale : float, optional
+        A positive scale factor applied to the weighted residuals to control the
+        robustness of the fit. Default is 3.0.
+    symmetric : bool, optional
+        If False (default), will apply weighting asymmetrically, with negative residuals
+        having a weight of 1. If True, will apply weighting the same for both
+        positive and negative residuals.
+    sigma_func : Callable, optional
+        The function that calculates the estimated experimental noise by which the residuals
+        are scaled before weighting each iteration. Must have the call signature::
+
+            sigma_func(residual: numpy.ndarray) -> float
+
+        where the input `residual` array is ``data - baseline`` for that iteration, and the
+        output is a positive float. If None (default), the function is the standardized median
+        absolute value.
+
+    Returns
+    -------
+    weights : numpy.ndarray, shape (N,)
+        The weighting array.
+    bool
+        Designates if there is a potential error with the calculation such that no further
+        iterations should be performed.
+
+    Raises
+    ------
+    TypeError
+        Raised if the output of `sigma_func` is not a positive float.
+    ValueError
+        Raised if `scale` is less than or equal to 0.
+
+    Notes
+    -----
+    The function is technically ``sqrt(Tukey's bisquare)`` since the outer
+    power of 2 is not performed. This is intentional, so that the square
+    root for weighting in least squares does not need to be done, speeding
+    up the calculation.
+
+    References
+    ----------
+    Ruckstuhl, A.F., et al., Baseline subtraction using robust local regression
+    estimation. J. Quantitative Spectroscopy and Radiative Transfer, 2001, 68,
+    179-193.
+
+    """
+    if sigma_func is None:
+        sigma_func = _median_absolute_value
+        check_sigma = False
+    else:
+        check_sigma = True
+
+    noise_sigma = sigma_func(residual)
+    if check_sigma and (not isinstance(noise_sigma, float) or noise_sigma < 0):
+        raise TypeError('"sigma_func" must return a positive float')
+    elif scale <= 0:
+        raise ValueError('scale must be greater than 0')
+    elif noise_sigma < np.finfo(float).eps:
+        warnings.warn(
+            'calculated noise scale is near 0; terminating early', ParameterWarning,
+            stacklevel=3
+        )
+        return np.zeros(residual.shape), True
+
+    divisor = scale * noise_sigma
+    if symmetric:
+        inner = residual / divisor
+        weights = np.maximum(0., 1. - inner**2)
+    else:
+        weights = np.ones(residual.shape)
+        mask = residual > 0
+        inner = residual[mask] / divisor
+        weights[mask] = np.maximum(0., 1. - inner**2)
+
+    return weights, False

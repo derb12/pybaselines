@@ -52,6 +52,7 @@ from ._compat import _HAS_NUMBA, jit
 from .utils import (
     ParameterWarning, _convert_coef, _deprecate_kwarg, _interp_inplace, relative_difference
 )
+from ._weighting import _tukey_square
 
 
 class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
@@ -422,7 +423,7 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
             The total number of points to include for the fitting on each point. Default
             is None, which will use `fraction` * N to determine the number of points.
         scale : float, optional
-            A scale factor applied to the weighted residuals to control the robustness
+            A positive scale factor applied to the weighted residuals to control the robustness
             of the fit. Default is 3.0, as used in [1]_. Note that the original loess
             procedure for smoothing in [2]_ used a `scale` of ~4.05.
         poly_order : int, optional
@@ -485,7 +486,7 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
                 sigma_func(residual: numpy.ndarray) -> float
 
             where the input `residual` array is ``data - baseline`` for that iteration, and the
-            output is a float. If None (default), the function is the standardized median
+            output is a positive float. If None (default), the function is the standardized median
             absolute value, ``median(abs(residual)) / 0.6745`` [2]_. Other options, as suggested
             by the REBS (robust extraction of baseline signal) method [8]_, are to use the
             standard deviation of residual values less than 0 or less than the mode if values
@@ -588,8 +589,6 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
                 ('conserve_memory is deprecated and no longer has any effect'),
                 DeprecationWarning, stacklevel=2
             )
-        if sigma_func is None:
-            sigma_func = _median_absolute_value
 
         y, weight_array = self._setup_polynomial(data, weights, poly_order, calc_vander=True)
         if use_original:
@@ -646,18 +645,16 @@ class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
                     y0 if use_original else y, baseline + num_std * np.std(residual[pos_wt_mask])
                 )
             else:
-                noise_sigma = sigma_func(residual)
-                if not isinstance(noise_sigma, float):
-                    raise TypeError('"sigma_func" must return a float')
-                elif noise_sigma < np.finfo(float).eps:
+                # don't pass any mask since values should already be filled;
+                # TODO maybe could track invalid windows from _loess_low_memory and
+                # set those as masked values? would that improve or make subsequent fits worse??
+                sqrt_w, early_exit = _tukey_square(
+                    residual, sigma_func=sigma_func, scale=scale, symmetric=symmetric
+                )
+                if early_exit:
                     # break rather than setting noise_sigma to eps since any further reweighting
                     # will still be unstable; see statsmodels issue#2108
-                    warnings.warn(
-                        'calculated noise scale is near 0; terminating early', ParameterWarning,
-                        stacklevel=3
-                    )
                     break
-                sqrt_w = _tukey_square(residual, scale * noise_sigma, symmetric)
 
         params = {'weights': sqrt_w**2, 'tol_history': tol_history[:i + 1], 'success': success}
         if return_coef:
@@ -1246,93 +1243,6 @@ def penalized_poly(data, x_data=None, poly_order=2, tol=1e-3, max_iter=250,
         in version 1.5.0.
 
     """
-
-
-def _tukey_square(residual, scale=3, symmetric=False):
-    """
-    The square root of Tukey's bisquare function.
-
-    Parameters
-    ----------
-    residual : numpy.ndarray, shape (N,)
-        The residual array of the fit.
-    scale : float, optional
-        A scale factor applied to the weighted residuals to control the
-        robustness of the fit. Default is 3.0.
-    symmetric : bool, optional
-        If False (default), will apply weighting asymmetrically, with residuals
-        < 0 having full weight. If True, will apply weighting the same for both
-        positive and negative residuals, which is regular LOESS.
-
-    Returns
-    -------
-    weights : numpy.ndarray, shape (N,)
-        The weighting array.
-
-    Notes
-    -----
-    The function is technically sqrt(Tukey's bisquare) since the outer
-    power of 2 is not performed. This is intentional, so that the square
-    root for weighting in least squares does not need to be done, speeding
-    up the calculation.
-
-    References
-    ----------
-    Ruckstuhl, A.F., et al., Baseline subtraction using robust local regression
-    estimation. J. Quantitative Spectroscopy and Radiative Transfer, 2001, 68,
-    179-193.
-
-    """
-    if symmetric:
-        inner = residual / scale
-        weights = np.maximum(0., 1. - inner**2)
-    else:
-        weights = np.ones_like(residual)
-        mask = residual > 0
-        inner = residual[mask] / scale
-        weights[mask] = np.maximum(0., 1. - inner**2)
-    return weights
-
-
-def _median_absolute_value(values):
-    """
-    Computes the median absolute value (MAV) of an array.
-
-    Parameters
-    ----------
-    values : array-like
-        The array of values to use for the calculation.
-
-    Returns
-    -------
-    float
-        The scaled median absolute value for the input array.
-
-    Notes
-    -----
-    The 1/0.6744897501960817 scale factor is to make the result comparable to the
-    standard deviation of a Gaussian distribution. The divisor is obtained by
-    calculating the value at which the cumulative distribution function of a Gaussian
-    distribution is 0.75 (see https://wikipedia.org/wiki/Median_absolute_deviation),
-    which can be obtained by::
-
-        from scipy.special import ndtri
-        ndtri(0.75)  # equals 0.6744897501960817
-
-    To calculate the median absolute difference (MAD) using this function, simply do::
-
-        _median_absolute_value(values - np.median(values))
-
-    References
-    ----------
-    Ruckstuhl, A.F., et al., Baseline subtraction using robust local regression
-    estimation. J. Quantitative Spectroscopy and Radiative Transfer, 2001, 68,
-    179-193.
-
-    https://wikipedia.org/wiki/Median_absolute_deviation.
-
-    """
-    return np.median(np.abs(values)) / 0.6744897501960817
 
 
 @jit(nopython=True, cache=True)

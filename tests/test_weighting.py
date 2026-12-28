@@ -1959,3 +1959,168 @@ def test_masked_weighting_dim_mismatch():
         masked_output, np.where(mask.ravel(), 0., expected_weights),
         rtol=1e-14, atol=1e-14
     )
+
+
+def expected_tukey_bisquare(y, baseline, scale, symmetric, sigma_func=None):
+    """
+    The weighting for Tukey's bisquare function.
+
+    Does not perform error checking since this is just used for simple weighting cases.
+
+    Parameters
+    ----------
+    y : numpy.ndarray, shape (N,) or (M, N)
+        The measured data.
+    baseline : numpy.ndarray, shape (N,) or (M, N)
+        The calculated baseline.
+    scale : float, optional
+        A positive scale factor applied to the weighted residuals to control the
+        robustness of the fit.
+    symmetric : bool, optional
+        If False, will apply weighting asymmetrically, with negative residuals
+        having a weight of 1. If True, will apply weighting the same for both
+        positive and negative residuals.
+    sigma_func : Callable, optional
+        The function that calculates the estimated experimental noise by which the residuals
+        are scaled before weighting each iteration. Must have the call signature::
+
+            sigma_func(residual: numpy.ndarray) -> float
+
+        where the input `residual` array is ``data - baseline`` for that iteration, and the
+        output is a float. If None (default), the function is the standardized median
+        absolute value.
+
+    Returns
+    -------
+    weights : numpy.ndarray, shape (N,) or (M, N)
+        The calculated weights.
+
+    References
+    ----------
+    Ruckstuhl, A.F., et al., Baseline subtraction using robust local regression
+    estimation. J. Quantitative Spectroscopy and Radiative Transfer, 2001, 68,
+    179-193.
+
+    """
+    residual = y - baseline
+    if sigma_func is None:
+        sigma_func = utils._median_absolute_value
+    sigma = sigma_func(residual)
+
+    weights = np.maximum(0., 1. - (residual / (sigma * scale))**2)**2
+    if not symmetric:
+        weights[residual <= 0] = 1
+
+    return weights
+
+
+@pytest.mark.parametrize('one_d', (True, False))
+@pytest.mark.parametrize('sigma_func', (None, lambda vals: np.std(vals[vals < 0])))
+@pytest.mark.parametrize('scale', (0.01, 1, 3, 50))
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_tukey_square_normal(one_d, sigma_func, scale, symmetric):
+    """Tests the Tukey square (square root of Tukey's bisquare) weighting."""
+    if one_d:
+        y_data, baseline = baseline_1d_normal()
+    else:
+        y_data, baseline = baseline_2d_normal()
+
+    weights, exit_early = _weighting._tukey_square(
+        y_data - baseline, sigma_func=sigma_func, scale=scale, symmetric=symmetric
+    )
+    expected_weights_squared = expected_tukey_bisquare(
+        y_data, baseline, sigma_func=sigma_func, scale=scale, symmetric=symmetric
+    )
+
+    assert isinstance(weights, np.ndarray)
+    assert weights.shape == y_data.shape
+    assert not exit_early
+    assert ((weights >= 0) & (weights <= 1)).all()
+    if not symmetric:
+        assert np.all(weights[y_data - baseline < 0] == 1)
+
+    # ensure that skipping the second squaring part of Tukey's bisquare does not change
+    # the weights
+    assert_allclose(weights, np.sqrt(expected_weights_squared), rtol=1e-14, atol=1e-14)
+
+
+@pytest.mark.parametrize('one_d', (True, False))
+@pytest.mark.parametrize('scale', (0.01, 3))
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_tukey_square_all_above(one_d, scale, symmetric):
+    """Ensures tukey_square weighting works for a baseline with all points above the data."""
+    if one_d:
+        y_data, baseline = baseline_1d_all_above()
+    else:
+        y_data, baseline = baseline_2d_all_above()
+    weights, exit_early = _weighting._tukey_square(
+        y_data - baseline, scale=scale, symmetric=symmetric
+    )
+    expected_weights_squared = expected_tukey_bisquare(
+        y_data, baseline, scale=scale, symmetric=symmetric
+    )
+
+    assert isinstance(weights, np.ndarray)
+    assert weights.shape == y_data.shape
+    assert_allclose(weights, np.sqrt(expected_weights_squared), rtol=1e-14, atol=1e-14)
+    assert not exit_early
+
+
+@pytest.mark.parametrize('one_d', (True, False))
+@pytest.mark.parametrize('scale', (0.01, 3))
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_tukey_square_all_below(one_d, scale, symmetric):
+    """Ensures tukey_square weighting works for a baseline with all points below the data."""
+    if one_d:
+        y_data, baseline = baseline_1d_all_below()
+    else:
+        y_data, baseline = baseline_2d_all_below()
+
+    weights, exit_early = _weighting._tukey_square(
+        y_data - baseline, scale=scale, symmetric=symmetric
+    )
+    expected_weights_squared = expected_tukey_bisquare(
+        y_data, baseline, scale=scale, symmetric=symmetric
+    )
+
+    assert isinstance(weights, np.ndarray)
+    assert weights.shape == y_data.shape
+    assert_allclose(weights, np.sqrt(expected_weights_squared), rtol=1e-14, atol=1e-14)
+    assert not exit_early
+
+
+@pytest.mark.parametrize('one_d', (True, False))
+@pytest.mark.parametrize('scale', (0.01, 3))
+@pytest.mark.parametrize('symmetric', (True, False))
+def test_tukey_square_masked(one_d, scale, symmetric):
+    """Ensures tukey_square weighting works with masks."""
+    y_data, baseline, mask = data_and_mask(one_d)
+    mask_inv = np.logical_not(mask)
+
+    weights, exit_early = _weighting._tukey_square(
+        y_data - baseline, scale=scale, symmetric=symmetric, mask=mask
+    )
+    partial_weights_squared = expected_tukey_bisquare(
+        y_data[mask_inv], baseline[mask_inv], scale=scale, symmetric=symmetric
+    )
+    expected_weights_squared = np.zeros_like(y_data)
+    expected_weights_squared[mask_inv] = partial_weights_squared
+
+    assert isinstance(weights, np.ndarray)
+    assert weights.shape == y_data.shape
+    assert_allclose(weights, np.sqrt(expected_weights_squared), rtol=1e-14, atol=1e-14)
+    assert not exit_early
+
+
+@pytest.mark.parametrize('scale', (-3, -2.1, 0))
+def test_tukey_square_non_pos_scale(scale):
+    """Ensures a non-positive scale raises an exception."""
+    with pytest.raises(ValueError, match='scale must be greater than 0'):
+        _weighting._tukey_square(np.linspace(-1, 1), scale=scale)
+
+
+@pytest.mark.parametrize('sigma_func', (lambda vals: 'a', lambda vals: -1.5))
+def test_tukey_square_incorrect_sigma_func_fails(sigma_func):
+    """Ensures an exception is raised if input sigma_func does not return a positive float."""
+    with pytest.raises(TypeError, match='"sigma_func" must return a positive float'):
+        _weighting._tukey_square(np.linspace(-1, 1), sigma_func=sigma_func)

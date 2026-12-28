@@ -14,6 +14,7 @@ import pytest
 from scipy.interpolate import BSpline
 from scipy.ndimage import convolve, convolve1d, grey_dilation, grey_erosion, grey_opening
 from scipy.sparse.linalg import spsolve
+from scipy.stats import median_abs_deviation
 
 from pybaselines import _banded_utils, _spline_utils, utils
 from pybaselines._compat import dia_object, diags, identity
@@ -1253,3 +1254,20 @@ def test_deprecate_kwarg(use_default):
         ValueError, match='both `b` and `a` cannot be specified; use `b`'
     ):
         f(input_val, a=input_val)
+
+
+@pytest.mark.parametrize(
+    'values', (np.arange(10), np.linspace(-10, 10), np.full(10, 1))
+)
+def test_median_absolute_value(values):
+    """Tests the median absolute values function."""
+    mav_calc = utils._median_absolute_value(values)
+    mav_actual = np.median(np.abs(values)) / 0.6744897501960817
+
+    assert_allclose(mav_calc, mav_actual, rtol=1e-14, atol=1e-14)
+
+    # also compare against scipy, set center to 0 to make the MAD into MAV
+    mav_scipy = median_abs_deviation(
+        values, scale='normal', center=lambda *args, **kwargs: 0
+    )
+    assert_allclose(mav_calc, mav_scipy, rtol=1e-14, atol=1e-14)

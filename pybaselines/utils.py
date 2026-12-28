@@ -1591,6 +1591,47 @@ def _deprecate_kwarg(new_name, old_name, removal_version):
     return outer
 
 
+def _median_absolute_value(values):
+    """
+    Computes the median absolute value (MAV) of an array.
+
+    Parameters
+    ----------
+    values : array-like
+        The array of values to use for the calculation.
+
+    Returns
+    -------
+    float
+        The scaled median absolute value for the input array.
+
+    Notes
+    -----
+    The 1/0.6744897501960817 scale factor is to make the result comparable to the
+    standard deviation of a Gaussian distribution. The divisor is obtained by
+    calculating the value at which the cumulative distribution function of a Gaussian
+    distribution is 0.75 (see https://wikipedia.org/wiki/Median_absolute_deviation),
+    which can be obtained by::
+
+        from scipy.special import ndtri
+        ndtri(0.75)  # equals 0.6744897501960817
+
+    To calculate the median absolute difference (MAD) using this function, simply do::
+
+        _median_absolute_value(values - np.median(values))
+
+    References
+    ----------
+    Ruckstuhl, A.F., et al., Baseline subtraction using robust local regression
+    estimation. J. Quantitative Spectroscopy and Radiative Transfer, 2001, 68,
+    179-193.
+
+    https://wikipedia.org/wiki/Median_absolute_deviation.
+
+    """
+    return np.median(np.abs(values)) / 0.6744897501960817
+
+
 def _create_documentation_plots_1d():
     """
     Creates the comparison plots used in the documentation for 1D algorithms.
