@@ -53,32 +53,43 @@ adjusting for each family of algorithms within pybaselines:
   * Algorithm dependent
 
 
-.. note::
-
-  In order to make this parameter selection easier, the Examples section of the documentation
-  includes code for creating simple interactive GUIs for varying
-  :ref:`poly_order <sphx_glr_generated_examples_interactive_plot_interactive_poly.py>`,
-  :ref:`lam <sphx_glr_generated_examples_interactive_plot_interactive_lam.py>`, and
-  :ref:`half_window <sphx_glr_generated_examples_interactive_plot_interactive_hw.py>`
-  for all relevant baseline correction methods.
-
-
 pybaselines also provides several functions and methods for helping with parameter selection
 for ``poly_order``, ``lam``, and ``half_window``. In general, the naming schemes for
 these helpers use the prefix ``estimate_`` (e.g. :func:`~.utils.estimate_polyorder`) for
 functions that use some simple criteria to estimate an approximate parameter, and ``optimize_``
 (e.g. :meth:`~.Baseline.optimize_extended_range`) for
-:doc:`optimizer-type methods <../algorithms/algorithms_1d/optimizers>` that provide method-specific
-parameters by calling the underlying method and using some selection criteria.
+:doc:`optimizer-type methods <algorithms/algorithms_1d/optimizers>` that provide method-specific
+parameters by calling the underlying method and using some selection criteria. These helper functions
+are listed below.
 
-These helper functions are discussed in more detail in the following sections.
+.. list-table::
+  :align: center
+  :header-rows: 1
+
+  * - Parameter
+    - Estimation Functions
+    - Optimization Methods
+
+  * - ``poly_order``
+    - :func:`~.utils.estimate_polyorder`
+    - :meth:`~.Baseline.optimize_extended_range`
+
+  * - ``lam``
+    - None
+    - :meth:`~.Baseline.optimize_extended_range`
+
+      :meth:`~.Baseline.optimize_pls`
+
+  * - ``half_window``
+    - :func:`~.utils.estimate_window`
+    - None
 
 
-.. toctree::
-   :maxdepth: 2
-   :caption: Contents:
-   :hidden:
+.. note::
 
-   poly_order
-   lam
-   half_window
+  To help with this parameter selection, the Examples section of the documentation
+  also includes downloadable code for creating simple interactive GUIs for varying
+  :ref:`poly_order <sphx_glr_generated_examples_interactive_plot_interactive_poly.py>`,
+  :ref:`lam <sphx_glr_generated_examples_interactive_plot_interactive_lam.py>`, and
+  :ref:`half_window <sphx_glr_generated_examples_interactive_plot_interactive_hw.py>`
+  for all relevant baseline correction methods.

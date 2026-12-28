@@ -10,6 +10,6 @@ parameter selection and improving performance.
    :caption: Contents:
 
    algorithms/index
-   parameter_selection/index
+   parameter_selection
    performance
    masking
