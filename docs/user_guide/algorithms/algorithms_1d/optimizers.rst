@@ -102,8 +102,15 @@ added linear regions is selected as the optimal parameter.
     x, data, axes = utils._create_documentation_plots_1d()
     baseline_fitter = Baseline(x)
     for i, (ax, y) in enumerate(zip(axes, data)):
+        if i == 4:
+            method = 'mixture_model'
+            method_kwargs = {'symmetric': True, 'p': 0.5}
+        else:
+            method = 'aspls'
+            method_kwargs = {'alternate_weighting': True, 'asymmetric_coef': 2}
         baseline, params = baseline_fitter.optimize_extended_range(
-            y, method='aspls', height_scale=0.1, pad_kwargs={'extrapolate_window': 30}
+            y, method=method, method_kwargs=method_kwargs,
+            pad_kwargs={'extrapolate_window': 30}
         )
         ax.plot(baseline, 'g--')
 
