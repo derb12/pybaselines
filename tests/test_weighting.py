@@ -1886,13 +1886,13 @@ def test_lsrpls_masked(one_d, alternate_weighting):
 
 @pytest.mark.parametrize('one_d', (True, False))
 def test_masked_weighting(one_d):
-    """Tests basic functionality of `masked_weighting`."""
+    """Tests basic functionality of `_masked_weighting`."""
 
     def func(residual, a, b=3):
         weights = np.where(residual > 0, 1., 0.)
         return weights, a, np.full_like(residual, b)
 
-    wrapped_func = _weighting.masked_weighting(func)
+    wrapped_func = _weighting._masked_weighting(func)
     residual = np.linspace(-1, 1, 100)
     if not one_d:
         residual = residual.reshape(5, -1)
@@ -1938,12 +1938,12 @@ def test_masked_weighting(one_d):
 
 
 def test_masked_weighting_dim_mismatch():
-    """Ensures `masked_weighting` works when mask is 2D and residual is 1D.
+    """Ensures `_masked_weighting` works when mask is 2D and residual is 1D.
 
     This case arises for some 2D methods that solve a flattened 1D system.
 
     """
-    @_weighting.masked_weighting
+    @_weighting._masked_weighting
     def func(residual):
         weights = np.where(residual > 0, 1., 0.)
         return weights

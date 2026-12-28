@@ -16,7 +16,7 @@ from .utils import ParameterWarning, gaussian, _median_absolute_value, _wrss
 from ._compat import _np_ge_2
 
 
-def masked_weighting(weighting_func):
+def _masked_weighting(weighting_func):
     """
     A decorator that adds mask support for weighting functions.
 
@@ -69,7 +69,7 @@ def masked_weighting(weighting_func):
     return inner
 
 
-@masked_weighting
+@_masked_weighting
 def _asls(residual, p):
     """
     The weighting for the asymmetric least squares algorithm (asls).
@@ -102,7 +102,7 @@ def _asls(residual, p):
     return weights
 
 
-@masked_weighting
+@_masked_weighting
 def _iasls(residual, p):
     """
     The weighting for the improved asymmetric least squares algorithm (iasls).
@@ -136,7 +136,7 @@ def _iasls(residual, p):
     return weights
 
 
-@masked_weighting
+@_masked_weighting
 def _airpls(residual, iteration, normalize_weights=False):
     """
     The weighting for adaptive iteratively reweighted penalized least squares (airPLS).
@@ -264,7 +264,7 @@ def _safe_std_mean(array, **kwargs):
     return std, mean.ravel()[0]
 
 
-@masked_weighting
+@_masked_weighting
 def _arpls(residual):
     """
     The weighting for asymmetrically reweighted penalized least squares smoothing (arpls).
@@ -305,7 +305,7 @@ def _arpls(residual):
     return weights, exit_early
 
 
-@masked_weighting
+@_masked_weighting
 def _drpls(residual, iteration):
     """
     The weighting for the doubly reweighted penalized least squares algorithm (drpls).
@@ -354,7 +354,7 @@ def _drpls(residual, iteration):
     return weights, exit_early
 
 
-@masked_weighting
+@_masked_weighting
 def _iarpls(residual, iteration):
     """
     Weighting for improved asymmetrically reweighted penalized least squares smoothing (iarpls).
@@ -404,7 +404,7 @@ def _iarpls(residual, iteration):
     return weights, exit_early
 
 
-@masked_weighting
+@_masked_weighting
 def _aspls_inner(residual, asymmetric_coef=2., alternate_weighting=True):
     """
     Weighting for the adaptive smoothness penalized least squares smoothing (aspls).
@@ -507,7 +507,7 @@ def _aspls(residual, asymmetric_coef=2., alternate_weighting=True, mask=None):
     return weights, exit_early, alpha_array
 
 
-@masked_weighting
+@_masked_weighting
 def _psalsa(residual, p, k):
     """
     Weighting for the peaked signal's asymmetric least squares algorithm (psalsa).
@@ -545,7 +545,7 @@ def _psalsa(residual, p, k):
     return weights
 
 
-@masked_weighting
+@_masked_weighting
 def _derpsalsa_inner(residual, p, k):
     """
     Weights for derivative peak-screening asymmetric least squares algorithm (derpsalsa).
@@ -628,7 +628,7 @@ def _derpsalsa(residual, p, k, partial_weights, mask=None):
     return weights
 
 
-@masked_weighting
+@_masked_weighting
 def _quantile(residual, quantile, eps=None):
     r"""
     An approximation of quantile loss.
@@ -683,7 +683,7 @@ def _quantile(residual, quantile, eps=None):
     return numerator / denominator
 
 
-@masked_weighting
+@_masked_weighting
 def _brpls(residual, beta):
     """
     The weighting for Bayesian Reweighted Penalized Least Squares (BrPLS).
@@ -749,7 +749,7 @@ def _brpls(residual, beta):
     return weights, exit_early
 
 
-@masked_weighting
+@_masked_weighting
 def _lsrpls(residual, iteration, alternate_weighting=False):
     """
     The weighting for the locally symmetric reweighted penalized least squares (lsrpls).
@@ -819,7 +819,7 @@ def _lsrpls(residual, iteration, alternate_weighting=False):
     return weights, exit_early
 
 
-@masked_weighting
+@_masked_weighting
 def _em(residual, sigma, fraction_noise, fraction_positive, symmetric):
     """
     Expectation-maximization for a uniform-Gaussian mixture model.
@@ -906,7 +906,7 @@ def _em(residual, sigma, fraction_noise, fraction_positive, symmetric):
     return posterior_prob_noise, new_sigma, new_fraction_noise, new_fraction_positive
 
 
-@masked_weighting
+@_masked_weighting
 def _tukey_square(residual, scale=3, symmetric=False, sigma_func=None):
     """
     The square root of Tukey's bisquare function.
