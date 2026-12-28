@@ -70,7 +70,7 @@ for example through weighted interpolation. Some methods, however, do not curren
 in such a numerically correct way, so these methods will emit a
 :class:`~.utils.MaskInterpolationWarning` and use linear interpolation to fill masked regions
 before performing baseline correction, similar to the
-:ref:`No Masking Support <user_guide/masking/index:No Masking Support>` section below.
+:ref:`No Masking Support <user_guide/masking:No Masking Support>` section below.
 
 The tables below indicate all baseline correction methods that currently support masking.
 
@@ -127,7 +127,7 @@ The tables below indicate all baseline correction methods that currently support
             txt += f"\n  * - :meth:`~.{baseline_class.__name__}.{method}`\n    - {'✓' if method in masked_methods else ' '}"
 
         # use the generated/images folder since it's not used by other extensions
-        output_path = Path('../../generated/images')
+        output_path = Path('../generated/images')
         output_path.mkdir(exist_ok=True, parents=True)
         dim = '1d' if baseline_class is Baseline else '2d'
         with output_path.joinpath(f'mask_support_table_{dim}.rst').open('w', encoding='utf-8') as f:
@@ -138,11 +138,11 @@ The tables below indicate all baseline correction methods that currently support
 
 .. dropdown:: Mask Support Table for ``Baseline``
 
-  .. include:: ../../generated/images/mask_support_table_1d.rst
+  .. include:: ../generated/images/mask_support_table_1d.rst
 
 .. dropdown:: Mask Support Table for ``Baseline2D``
 
-  .. include:: ../../generated/images/mask_support_table_2d.rst
+  .. include:: ../generated/images/mask_support_table_2d.rst
 
 
 NaN Values
@@ -194,7 +194,7 @@ Direct Masking Support
 ^^^^^^^^^^^^^^^^^^^^^^
 
 The only methods that directly supported masking were non-iteratively-reweighted polynomial
-methods, which includes all :doc:`polynomial <../algorithms/algorithms_1d/polynomial>` methods
+methods, which includes all :doc:`polynomial <algorithms/algorithms_1d/polynomial>` methods
 except for :meth:`~.Baseline.loess` and :meth:`~.Baseline.quant_reg`. For these methods,
 the inverse of the mask needs to be input as weights (0 or ``False`` in regions to ignore),
 as shown in the example below. As discussed above, these methods are not NaN-aware, however, so
@@ -224,8 +224,8 @@ Indirect Masking Support
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
 Next are algorithms that use iterative reweighting, which allow for indirect mask support.
-This includes :doc:`Whittaker smoothing methods <../algorithms/algorithms_1d/whittaker>`, most
-:doc:`spline methods <../algorithms/algorithms_1d/spline>`, :meth:`~.Baseline.loess` and
+This includes :doc:`Whittaker smoothing methods <algorithms/algorithms_1d/whittaker>`, most
+:doc:`spline methods <algorithms/algorithms_1d/spline>`, :meth:`~.Baseline.loess` and
 :meth:`~.Baseline.quant_reg`.
 
 These methods allow inputting weights, but the input weights are just used for the first

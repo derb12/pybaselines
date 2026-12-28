@@ -12,4 +12,4 @@ parameter selection and improving performance.
    algorithms/index
    parameter_selection/index
    performance
-   masking/index
+   masking
