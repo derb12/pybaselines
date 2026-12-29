@@ -14,6 +14,7 @@ from scipy.special import erfcx, expit
 
 from .utils import ParameterWarning, gaussian, _median_absolute_value, _wrss
 from ._compat import _np_ge_2
+from ._validation import _check_scalar_variable
 
 
 def _masked_weighting(weighting_func):
@@ -942,10 +943,9 @@ def _tukey_square(residual, scale=3, symmetric=False, sigma_func=None):
 
     Raises
     ------
-    TypeError
-        Raised if the output of `sigma_func` is not a positive float.
     ValueError
-        Raised if `scale` is less than or equal to 0.
+        Raised if `scale` is less than or equal to 0 or if the output of `sigma_func`
+        is not a positive scalar.
 
     Notes
     -----
@@ -968,9 +968,11 @@ def _tukey_square(residual, scale=3, symmetric=False, sigma_func=None):
         check_sigma = True
 
     noise_sigma = sigma_func(residual)
-    if check_sigma and (not isinstance(noise_sigma, float) or noise_sigma < 0):
-        raise TypeError('"sigma_func" must return a positive float')
-    elif scale <= 0:
+    if check_sigma:
+        noise_sigma = _check_scalar_variable(
+            noise_sigma, allow_zero=False, variable_name='noise sigma', dtype=float
+        )
+    if scale <= 0:
         raise ValueError('scale must be greater than 0')
     elif noise_sigma < np.finfo(float).eps:
         warnings.warn(

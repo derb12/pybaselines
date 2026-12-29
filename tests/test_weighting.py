@@ -2119,8 +2119,14 @@ def test_tukey_square_non_pos_scale(scale):
         _weighting._tukey_square(np.linspace(-1, 1), scale=scale)
 
 
-@pytest.mark.parametrize('sigma_func', (lambda vals: 'a', lambda vals: -1.5))
-def test_tukey_square_incorrect_sigma_func_fails(sigma_func):
+@pytest.mark.parametrize(
+        'sigma_func_err_msg', (
+            (lambda vals: 'a', 'could not convert string to float'),
+            (lambda vals: -1.5, 'noise sigma must be greater than 0')
+        )
+    )
+def test_tukey_square_incorrect_sigma_func_fails(sigma_func_err_msg):
     """Ensures an exception is raised if input sigma_func does not return a positive float."""
-    with pytest.raises(TypeError, match='"sigma_func" must return a positive float'):
+    sigma_func, err_msg = sigma_func_err_msg
+    with pytest.raises(ValueError, match=err_msg):
         _weighting._tukey_square(np.linspace(-1, 1), sigma_func=sigma_func)
