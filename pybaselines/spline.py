@@ -11,7 +11,7 @@ import warnings
 import numpy as np
 from scipy.ndimage import grey_opening
 
-from . import _weighting
+from . import weighting
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._banded_utils import (
     _add_diagonals, _shift_rows, _sparse_to_banded, diff_penalty_matrix
@@ -357,7 +357,7 @@ class _Spline(_Algorithm, _PLSNDMixin):
                 data, weights=None, poly_order=2, calc_vander=True, calc_pinv=True
             )
             baseline = self._polynomial.vandermonde @ (pseudo_inverse @ data)
-            weights = _weighting._iasls(data - baseline, p=p, mask=self.mask)
+            weights = weighting._iasls(data - baseline, p=p, mask=self.mask)
 
         y, weight_array, pspline = self._setup_spline(
             data, weights, spline_degree, num_knots, True, diff_order, lam
@@ -379,7 +379,7 @@ class _Spline(_Algorithm, _PLSNDMixin):
         success = False
         for i in range(max_iter + 1):
             baseline = pspline.solve(y, weight_array, rhs_extra=partial_rhs)
-            new_weights = _weighting._iasls(y - baseline, p=p, mask=self.mask)
+            new_weights = weighting._iasls(y - baseline, p=p, mask=self.mask)
             calc_difference = relative_difference(weight_array, new_weights)
             tol_history[i] = calc_difference
             if calc_difference < tol:
@@ -641,7 +641,7 @@ class _Spline(_Algorithm, _PLSNDMixin):
             )
             penalty = _add_diagonals(pspline.penalty, diff_n_w_diagonals, lower_only=False)
             baseline = pspline.solve(y, weight_array, penalty=penalty)
-            new_weights, exit_early = _weighting._drpls(y - baseline, iteration=i, mask=self.mask)
+            new_weights, exit_early = weighting._drpls(y - baseline, iteration=i, mask=self.mask)
             if exit_early:
                 i -= 1  # reduce i so that output tol_history indexing is correct
                 break
@@ -855,7 +855,7 @@ class _Spline(_Algorithm, _PLSNDMixin):
             )
             baseline = pspline.solve(y, weight_array, penalty=alpha_penalty)
             residual = y - baseline
-            new_weights, exit_early, new_alpha = _weighting._aspls(
+            new_weights, exit_early, new_alpha = weighting._aspls(
                 residual, asymmetric_coef=asymmetric_coef, alternate_weighting=alternate_weighting,
                 mask=self.mask
             )

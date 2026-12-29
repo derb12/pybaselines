@@ -42,7 +42,7 @@ import warnings
 
 import numpy as np
 
-from .. import _weighting
+from .. import weighting
 from ..utils import relative_difference, _convert_coef, _convert_coef2d
 from ._algorithm_setup import _handle_io
 
@@ -573,7 +573,7 @@ class _PolynomialNDMixin:
                 success = True
                 break
             sqrt_w = np.sqrt(
-                _weighting._quantile(y - baseline, quantile=quantile, eps=eps, mask=self.mask)
+                weighting._quantile(y - baseline, quantile=quantile, eps=eps, mask=self.mask)
             )
             baseline_old = baseline
 

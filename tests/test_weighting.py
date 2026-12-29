@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Tests for pybaselines._weighting."""
+"""Tests for pybaselines.weighting."""
 
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
 from scipy.special import erf
 
-from pybaselines import _weighting, utils
+from pybaselines import weighting, utils
 
 from .base_tests import get_data, get_data2d, _Poly2D
 
@@ -83,18 +83,18 @@ def test_safe_std_mean():
     expected_std = np.std(array)
     expected_mean = np.mean(array)
 
-    calc_std, calc_mean = _weighting._safe_std_mean(array)
+    calc_std, calc_mean = weighting._safe_std_mean(array)
 
     assert_allclose(calc_std, expected_std, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, expected_mean, rtol=1e-12, atol=1e-12)
 
     # also ensure it works for 2D and 3D inputs; mean and std should remain the same
-    calc_std, calc_mean = _weighting._safe_std_mean(array.reshape(10, -1))
+    calc_std, calc_mean = weighting._safe_std_mean(array.reshape(10, -1))
 
     assert_allclose(calc_std, expected_std, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, expected_mean, rtol=1e-12, atol=1e-12)
 
-    calc_std, calc_mean = _weighting._safe_std_mean(array.reshape(5, 3, -1))
+    calc_std, calc_mean = weighting._safe_std_mean(array.reshape(5, 3, -1))
 
     assert_allclose(calc_std, expected_std, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, expected_mean, rtol=1e-12, atol=1e-12)
@@ -106,7 +106,7 @@ def test_safe_std_mean_kwargs():
     expected_std = np.std(array, ddof=1)
     expected_mean = np.mean(array)
 
-    calc_std, calc_mean = _weighting._safe_std_mean(array, ddof=1)
+    calc_std, calc_mean = weighting._safe_std_mean(array, ddof=1)
 
     assert_allclose(calc_std, expected_std, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, expected_mean, rtol=1e-12, atol=1e-12)
@@ -118,7 +118,7 @@ def test_safe_std_mean_empty():
     # TODO is this needed any longer? It should not be called if the array is empty.
     """
     with pytest.warns(RuntimeWarning):
-        calc_std, calc_mean = _weighting._safe_std_mean(np.array(()))
+        calc_std, calc_mean = weighting._safe_std_mean(np.array(()))
     assert_allclose(calc_std, np.finfo(float).eps, rtol=1e-12, atol=1e-12)
     assert np.isnan(calc_mean)
 
@@ -127,7 +127,7 @@ def test_safe_std_mean_single():
     """Checks that the returned standard deviation of an array with a single value is not 0."""
     array = np.array([1])
 
-    calc_std, calc_mean = _weighting._safe_std_mean(array)
+    calc_std, calc_mean = weighting._safe_std_mean(array)
 
     assert_allclose(calc_std, np.finfo(float).eps, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, np.mean(array), rtol=1e-12, atol=1e-12)
@@ -137,7 +137,7 @@ def test_safe_std_mean_zero():
     """Checks that the returned standard deviation is not 0."""
     array = np.array((1, 1, 1))
 
-    calc_std, calc_mean = _weighting._safe_std_mean(array)
+    calc_std, calc_mean = weighting._safe_std_mean(array)
 
     assert_allclose(calc_std, np.finfo(float).eps, rtol=1e-12, atol=1e-12)
     assert_allclose(calc_mean, np.mean(array), rtol=1e-12, atol=1e-12)
@@ -160,7 +160,7 @@ def test_safe_std_mean_allow_nan(run_enum):
     else:
         array = np.array((1, 2, np.inf))
 
-    calc_std, calc_mean = _weighting._safe_std_mean(array)
+    calc_std, calc_mean = weighting._safe_std_mean(array)
 
     assert_allclose(calc_mean, np.mean(array), rtol=1e-12, atol=1e-12)
     assert np.isnan(calc_std)
@@ -177,7 +177,7 @@ def test_quantile_weighting(quantile, one_d, eps):
         y, fit = baseline_2d_normal()
 
     residual = y - fit
-    calc_loss = _weighting._quantile(y - fit, quantile=quantile, eps=eps)
+    calc_loss = weighting._quantile(y - fit, quantile=quantile, eps=eps)
 
     numerator = np.where(residual > 0, quantile, 1 - quantile)
     expected_eps = (abs(residual).max() * 1e-4)**2 if eps is None else eps
@@ -198,7 +198,7 @@ def test_quantile_masked(quantile, one_d, eps):
 
     residual = y_data - baseline
     eps = 1e-10
-    calc_loss = _weighting._quantile(residual, quantile=quantile, eps=eps, mask=mask)
+    calc_loss = weighting._quantile(residual, quantile=quantile, eps=eps, mask=mask)
 
     numerator = np.where(residual > 0, quantile, 1 - quantile)
     expected_eps = (abs(residual[mask_inv]).max() * 1e-4)**2 if eps is None else eps
@@ -219,7 +219,7 @@ def test_asls_normal(p, one_d):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights = _weighting._asls(y_data - baseline, p=p)
+    weights = weighting._asls(y_data - baseline, p=p)
     expected_weights = np.where(y_data > baseline, p, 1 - p)
 
     assert isinstance(weights, np.ndarray)
@@ -236,7 +236,7 @@ def test_asls_all_above(p, one_d):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights = _weighting._asls(y_data - baseline, p=p)
+    weights = weighting._asls(y_data - baseline, p=p)
     expected_weights = np.full_like(y_data, 1 - p)
 
     assert isinstance(weights, np.ndarray)
@@ -252,7 +252,7 @@ def test_asls_all_below(p, one_d):
         y_data, baseline = baseline_1d_all_below()
     else:
         y_data, baseline = baseline_2d_all_below()
-    weights = _weighting._asls(y_data - baseline, p=p)
+    weights = weighting._asls(y_data - baseline, p=p)
     expected_weights = np.full_like(y_data, p)
 
     assert isinstance(weights, np.ndarray)
@@ -266,7 +266,7 @@ def test_asls_masked(one_d):
     y_data, baseline, mask = data_and_mask(one_d)
     p = 0.1
 
-    weights = _weighting._asls(y_data - baseline, p=p, mask=mask)
+    weights = weighting._asls(y_data - baseline, p=p, mask=mask)
     expected_weights = np.where(y_data > baseline, p, 1 - p)
     expected_weights[mask] = 0
 
@@ -284,7 +284,7 @@ def test_iasls_normal(p, one_d):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights = _weighting._iasls(y_data - baseline, p=p)
+    weights = weighting._iasls(y_data - baseline, p=p)
     expected_weights = np.where(y_data > baseline, p**2, (1 - p)**2)
 
     assert isinstance(weights, np.ndarray)
@@ -293,7 +293,7 @@ def test_iasls_normal(p, one_d):
     assert ((weights >= 0) & (weights <= 1)).all()
 
     # also test against _asls, which should just be the sqrt of _iasls
-    expected_weights_2 = _weighting._asls(y_data - baseline, p=p)**2
+    expected_weights_2 = weighting._asls(y_data - baseline, p=p)**2
     assert_allclose(weights, expected_weights_2, rtol=1e-12, atol=1e-12)
 
 
@@ -305,7 +305,7 @@ def test_iasls_all_above(p, one_d):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights = _weighting._iasls(y_data - baseline, p=p)
+    weights = weighting._iasls(y_data - baseline, p=p)
     expected_weights = np.full_like(y_data, (1 - p)**2)
 
     assert isinstance(weights, np.ndarray)
@@ -321,7 +321,7 @@ def test_iasls_all_below(p, one_d):
         y_data, baseline = baseline_1d_all_below()
     else:
         y_data, baseline = baseline_2d_all_below()
-    weights = _weighting._iasls(y_data - baseline, p=p)
+    weights = weighting._iasls(y_data - baseline, p=p)
     expected_weights = np.full_like(y_data, p**2)
 
     assert isinstance(weights, np.ndarray)
@@ -335,7 +335,7 @@ def test_iasls_masked(one_d):
     y_data, baseline, mask = data_and_mask(one_d)
     p = 0.1
 
-    weights = _weighting._iasls(y_data - baseline, p=p, mask=mask)
+    weights = weighting._iasls(y_data - baseline, p=p, mask=mask)
     expected_weights = np.where(y_data > baseline, p**2, (1 - p)**2)
     expected_weights[mask] = 0
 
@@ -403,7 +403,7 @@ def test_airpls_normal(iteration, one_d, normalize):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, residual_l1_norm, exit_early = _weighting._airpls(
+    weights, residual_l1_norm, exit_early = weighting._airpls(
         y_data - baseline, iteration=iteration, normalize_weights=normalize
     )
     expected_weights = expected_airpls(y_data, baseline, iteration, normalize)
@@ -435,7 +435,7 @@ def test_airpls_all_above(iteration, one_d, normalize):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights, residual_l1_norm, exit_early = _weighting._airpls(
+    weights, residual_l1_norm, exit_early = weighting._airpls(
         y_data - baseline, iteration=iteration, normalize_weights=normalize
     )
     expected_weights = expected_airpls(y_data, baseline, iteration, normalize)
@@ -459,7 +459,7 @@ def test_airpls_all_below(iteration, one_d, normalize):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, residual_l1_norm, exit_early = _weighting._airpls(
+        weights, residual_l1_norm, exit_early = weighting._airpls(
             y_data - baseline, iteration=iteration, normalize_weights=normalize
         )
     expected_weights = np.zeros_like(y_data)
@@ -501,7 +501,7 @@ def test_airpls_overflow(one_d, dtype, normalize):
     assert (~np.isfinite(expected_weights)).any()
 
     with np.errstate(over='raise'):
-        weights, residual_l1_norm, exit_early = _weighting._airpls(
+        weights, residual_l1_norm, exit_early = weighting._airpls(
             y_data - baseline, iteration=iteration, normalize_weights=normalize
         )
 
@@ -517,7 +517,7 @@ def test_airpls_masked(one_d):
     iteration = 5
     mask_inv = np.logical_not(mask)
 
-    weights, residual_l1_norm, exit_early = _weighting._airpls(
+    weights, residual_l1_norm, exit_early = weighting._airpls(
         y_data - baseline, iteration=iteration, mask=mask
     )
     partial_weights = expected_airpls(y_data[mask_inv], baseline[mask_inv], iteration, False)
@@ -573,7 +573,7 @@ def test_arpls_normal(one_d):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early = _weighting._arpls(y_data - baseline)
+    weights, exit_early = weighting._arpls(y_data - baseline)
     expected_weights = expected_arpls(y_data, baseline)
 
     assert isinstance(weights, np.ndarray)
@@ -590,7 +590,7 @@ def test_arpls_all_above(one_d):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights, exit_early = _weighting._arpls(y_data - baseline)
+    weights, exit_early = weighting._arpls(y_data - baseline)
     expected_weights = expected_arpls(y_data, baseline)
 
     assert isinstance(weights, np.ndarray)
@@ -608,7 +608,7 @@ def test_arpls_all_below(one_d):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early = _weighting._arpls(y_data - baseline)
+        weights, exit_early = weighting._arpls(y_data - baseline)
     expected_weights = np.zeros_like(y_data)
 
     assert isinstance(weights, np.ndarray)
@@ -649,7 +649,7 @@ def test_arpls_overflow(one_d):
     assert np.isfinite(expected_weights).all()
 
     with np.errstate(over='raise'):
-        weights, exit_early = _weighting._arpls(y_data - baseline)
+        weights, exit_early = weighting._arpls(y_data - baseline)
 
     assert np.isfinite(weights).all()
     assert not exit_early
@@ -670,7 +670,7 @@ def test_arpls_masked(one_d):
     y_data, baseline, mask = data_and_mask(one_d)
     mask_inv = np.logical_not(mask)
 
-    weights, exit_early = _weighting._arpls(y_data - baseline, mask=mask)
+    weights, exit_early = weighting._arpls(y_data - baseline, mask=mask)
     partial_weights = expected_arpls(y_data[mask_inv], baseline[mask_inv])
     expected_weights = np.zeros_like(y_data)
     expected_weights[mask_inv] = partial_weights
@@ -725,7 +725,7 @@ def test_drpls_normal(iteration, one_d):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early = _weighting._drpls(y_data - baseline, iteration=iteration)
+    weights, exit_early = weighting._drpls(y_data - baseline, iteration=iteration)
     expected_weights = expected_drpls(y_data, baseline, iteration)
 
     assert isinstance(weights, np.ndarray)
@@ -743,7 +743,7 @@ def test_drpls_all_above(iteration, one_d):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights, exit_early = _weighting._drpls(y_data - baseline, iteration=iteration)
+    weights, exit_early = weighting._drpls(y_data - baseline, iteration=iteration)
     expected_weights = expected_drpls(y_data, baseline, iteration)
 
     assert isinstance(weights, np.ndarray)
@@ -762,7 +762,7 @@ def test_drpls_all_below(iteration, one_d):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early = _weighting._drpls(y_data - baseline, iteration=iteration)
+        weights, exit_early = weighting._drpls(y_data - baseline, iteration=iteration)
     expected_weights = np.zeros_like(y_data)
 
     assert isinstance(weights, np.ndarray)
@@ -786,7 +786,7 @@ def test_drpls_overflow(one_d):
     assert (~np.isfinite(expected_weights)).any()
 
     with np.errstate(over='raise'):
-        weights, exit_early = _weighting._drpls(y_data - baseline, iteration=iteration)
+        weights, exit_early = weighting._drpls(y_data - baseline, iteration=iteration)
 
     assert np.isfinite(weights).all()
     assert not exit_early
@@ -799,7 +799,7 @@ def test_drpls_masked(one_d):
     iteration = 5
     mask_inv = np.logical_not(mask)
 
-    weights, exit_early = _weighting._drpls(y_data - baseline, iteration=iteration, mask=mask)
+    weights, exit_early = weighting._drpls(y_data - baseline, iteration=iteration, mask=mask)
     partial_weights = expected_drpls(y_data[mask_inv], baseline[mask_inv], iteration)
     expected_weights = np.zeros_like(y_data)
     expected_weights[mask_inv] = partial_weights
@@ -860,7 +860,7 @@ def test_iarpls_normal(iteration, one_d):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early = _weighting._iarpls(y_data - baseline, iteration=iteration)
+    weights, exit_early = weighting._iarpls(y_data - baseline, iteration=iteration)
     expected_weights = expected_iarpls(y_data, baseline, iteration)
 
     assert isinstance(weights, np.ndarray)
@@ -878,7 +878,7 @@ def test_iarpls_all_above(iteration, one_d):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights, exit_early = _weighting._iarpls(y_data - baseline, iteration=iteration)
+    weights, exit_early = weighting._iarpls(y_data - baseline, iteration=iteration)
     expected_weights = expected_iarpls(y_data, baseline, iteration)
 
     assert isinstance(weights, np.ndarray)
@@ -897,7 +897,7 @@ def test_iarpls_all_below(iteration, one_d):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early = _weighting._iarpls(y_data - baseline, iteration=iteration)
+        weights, exit_early = weighting._iarpls(y_data - baseline, iteration=iteration)
     expected_weights = np.zeros_like(y_data)
 
     assert isinstance(weights, np.ndarray)
@@ -921,7 +921,7 @@ def test_iarpls_overflow(one_d):
     assert (~np.isfinite(expected_weights)).any()
 
     with np.errstate(over='raise'):
-        weights, exit_early = _weighting._iarpls(y_data - baseline, iteration=iteration)
+        weights, exit_early = weighting._iarpls(y_data - baseline, iteration=iteration)
 
     assert np.isfinite(weights).all()
     assert not exit_early
@@ -934,7 +934,7 @@ def test_iarpls_masked(one_d):
     iteration = 5
     mask_inv = np.logical_not(mask)
 
-    weights, exit_early = _weighting._iarpls(y_data - baseline, iteration=iteration, mask=mask)
+    weights, exit_early = weighting._iarpls(y_data - baseline, iteration=iteration, mask=mask)
     partial_weights = expected_iarpls(y_data[mask_inv], baseline[mask_inv], iteration)
     expected_weights = np.zeros_like(y_data)
     expected_weights[mask_inv] = partial_weights
@@ -1003,7 +1003,7 @@ def test_aspls_normal(one_d, asymmetric_coef, alternate_weighting):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early, alpha = _weighting._aspls(
+    weights, exit_early, alpha = weighting._aspls(
         y_data - baseline, asymmetric_coef=asymmetric_coef, alternate_weighting=alternate_weighting
     )
     expected_weights, expected_alpha = expected_aspls(
@@ -1032,7 +1032,7 @@ def test_aspls_all_above(one_d, asymmetric_coef, alternate_weighting):
     else:
         y_data, baseline = baseline_2d_all_above()
 
-    weights, exit_early, alpha = _weighting._aspls(
+    weights, exit_early, alpha = weighting._aspls(
         y_data - baseline, asymmetric_coef=asymmetric_coef, alternate_weighting=alternate_weighting
     )
     expected_weights, expected_alpha = expected_aspls(
@@ -1061,7 +1061,7 @@ def test_aspls_all_below(one_d, asymmetric_coef, alternate_weighting):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early, alpha = _weighting._aspls(
+        weights, exit_early, alpha = weighting._aspls(
             y_data - baseline, asymmetric_coef=asymmetric_coef,
             alternate_weighting=alternate_weighting
         )
@@ -1112,7 +1112,7 @@ def test_aspls_overflow(one_d, asymmetric_coef, alternate_weighting):
     assert np.isfinite(expected_weights).all()
 
     with np.errstate(over='raise'):
-        weights, exit_early, alpha = _weighting._aspls(
+        weights, exit_early, alpha = weighting._aspls(
             y_data - baseline, asymmetric_coef=asymmetric_coef,
             alternate_weighting=alternate_weighting
         )
@@ -1139,7 +1139,7 @@ def test_aspls_masked(one_d, asymmetric_coef, alternate_weighting):
     y_data, baseline, mask = data_and_mask(one_d)
     mask_inv = np.logical_not(mask)
 
-    weights, exit_early, alpha = _weighting._aspls(
+    weights, exit_early, alpha = weighting._aspls(
         y_data - baseline, asymmetric_coef=asymmetric_coef,
         alternate_weighting=alternate_weighting, mask=mask
     )
@@ -1209,7 +1209,7 @@ def test_psalsa_normal(one_d, k, p):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights = _weighting._psalsa(y_data - baseline, p=p, k=k)
+    weights = weighting._psalsa(y_data - baseline, p=p, k=k)
     expected_weights = expected_psalsa(y_data, baseline, p, k)
 
     assert isinstance(weights, np.ndarray)
@@ -1228,7 +1228,7 @@ def test_psalsa_all_above(one_d, k, p):
     else:
         y_data, baseline = baseline_2d_all_above()
 
-    weights = _weighting._psalsa(y_data - baseline, p=p, k=k)
+    weights = weighting._psalsa(y_data - baseline, p=p, k=k)
     expected_weights = np.full_like(y_data, 1 - p)
 
     assert isinstance(weights, np.ndarray)
@@ -1246,7 +1246,7 @@ def test_psalsa_all_below(one_d, k, p):
     else:
         y_data, baseline = baseline_2d_all_below()
 
-    weights = _weighting._psalsa(y_data - baseline, p=p, k=k)
+    weights = weighting._psalsa(y_data - baseline, p=p, k=k)
     expected_weights = p * np.exp(-(y_data - baseline) / k)
 
     assert isinstance(weights, np.ndarray)
@@ -1283,7 +1283,7 @@ def test_psalsa_overflow(one_d, k, p):
     assert np.isfinite(expected_weights).all()
 
     with np.errstate(over='raise'):
-        weights = _weighting._psalsa(y_data - baseline, p=p, k=k)
+        weights = weighting._psalsa(y_data - baseline, p=p, k=k)
 
     assert np.isfinite(weights).all()
 
@@ -1304,7 +1304,7 @@ def test_psalsa_masked(one_d):
     p = 0.5
     k = 2
 
-    weights = _weighting._psalsa(y_data - baseline, p=p, k=k, mask=mask)
+    weights = weighting._psalsa(y_data - baseline, p=p, k=k, mask=mask)
     partial_weights = expected_psalsa(y_data[mask_inv], baseline[mask_inv], p, k)
     expected_weights = np.zeros_like(y_data)
     expected_weights[mask_inv] = partial_weights
@@ -1376,7 +1376,7 @@ def test_derpsalsa_normal(k, p):
     diff_2_weights = np.exp(-((diff_y_2 / rms_diff_2)**2) / 2)
     partial_weights = diff_1_weights * diff_2_weights
 
-    weights = _weighting._derpsalsa(y_data - baseline, p=p, k=k, partial_weights=partial_weights)
+    weights = weighting._derpsalsa(y_data - baseline, p=p, k=k, partial_weights=partial_weights)
     expected_weights = expected_derpsalsa(y_data, baseline, p, k, partial_weights)
 
     assert isinstance(weights, np.ndarray)
@@ -1400,7 +1400,7 @@ def test_derpsalsa_all_above(k, p):
     diff_2_weights = np.exp(-((diff_y_2 / rms_diff_2)**2) / 2)
     partial_weights = diff_1_weights * diff_2_weights
 
-    weights = _weighting._derpsalsa(y_data - baseline, p=p, k=k, partial_weights=partial_weights)
+    weights = weighting._derpsalsa(y_data - baseline, p=p, k=k, partial_weights=partial_weights)
     expected_weights = np.full_like(y_data, partial_weights * (1 - p))
 
     assert isinstance(weights, np.ndarray)
@@ -1423,7 +1423,7 @@ def test_derpsalsa_all_below(k, p):
     diff_2_weights = np.exp(-((diff_y_2 / rms_diff_2)**2) / 2)
     partial_weights = diff_1_weights * diff_2_weights
 
-    weights = _weighting._derpsalsa(y_data - baseline, p=p, k=k, partial_weights=partial_weights)
+    weights = weighting._derpsalsa(y_data - baseline, p=p, k=k, partial_weights=partial_weights)
     expected_weights = partial_weights * p * np.exp(-0.5 * ((y_data - baseline) / k)**2)
 
     assert isinstance(weights, np.ndarray)
@@ -1447,7 +1447,7 @@ def test_derpsalsa_masked():
     diff_2_weights = np.exp(-((diff_y_2 / rms_diff_2)**2) / 2)
     partial_weights = diff_1_weights * diff_2_weights
 
-    weights = _weighting._derpsalsa(
+    weights = weighting._derpsalsa(
         y_data - baseline, p=p, k=k, partial_weights=partial_weights, mask=mask
     )
     partial_weights = expected_derpsalsa(
@@ -1520,7 +1520,7 @@ def test_brpls_normal(one_d, beta):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early = _weighting._brpls(y_data - baseline, beta=beta)
+    weights, exit_early = weighting._brpls(y_data - baseline, beta=beta)
     expected_weights = expected_brpls(y_data, baseline, beta)
 
     assert isinstance(weights, np.ndarray)
@@ -1542,7 +1542,7 @@ def test_brpls_all_above(one_d):
         y_data, baseline = baseline_2d_all_above()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early = _weighting._brpls(y_data - baseline, beta=beta)
+        weights, exit_early = weighting._brpls(y_data - baseline, beta=beta)
     expected_weights = np.zeros_like(y_data)
 
     assert isinstance(weights, np.ndarray)
@@ -1561,7 +1561,7 @@ def test_brpls_all_below(one_d):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early = _weighting._brpls(y_data - baseline, beta=beta)
+        weights, exit_early = weighting._brpls(y_data - baseline, beta=beta)
     expected_weights = np.zeros_like(y_data)
 
     assert isinstance(weights, np.ndarray)
@@ -1627,7 +1627,7 @@ def test_brpls_overflow(one_d, beta, positive):
     assert np.isfinite(expected_weights).all()
 
     with np.errstate(over='raise'):
-        weights, exit_early = _weighting._brpls(y_data - baseline, beta=beta)
+        weights, exit_early = weighting._brpls(y_data - baseline, beta=beta)
 
     assert np.isfinite(weights).all()
     assert not exit_early
@@ -1675,7 +1675,7 @@ def test_brpls_beta_extremes(one_d, beta):
     assert_allclose(np.full(y_data.shape, fill_value), expected_weights, rtol=1e-10, atol=1e-10)
 
     with np.errstate(divide='raise'):
-        weights, exit_early = _weighting._brpls(y_data - baseline, beta=beta)
+        weights, exit_early = weighting._brpls(y_data - baseline, beta=beta)
 
     assert np.isfinite(weights).all()
     assert not exit_early
@@ -1690,7 +1690,7 @@ def test_brpls_masked(one_d):
     mask_inv = np.logical_not(mask)
     beta = 0.5
 
-    weights, exit_early = _weighting._brpls(y_data - baseline, beta=beta, mask=mask)
+    weights, exit_early = weighting._brpls(y_data - baseline, beta=beta, mask=mask)
     partial_weights = expected_brpls(y_data[mask_inv], baseline[mask_inv], beta)
     expected_weights = np.zeros_like(y_data)
     expected_weights[mask_inv] = partial_weights
@@ -1771,7 +1771,7 @@ def test_lsrpls_normal(iteration, one_d, alternate_weighting):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early = _weighting._lsrpls(
+    weights, exit_early = weighting._lsrpls(
         y_data - baseline, iteration=iteration, alternate_weighting=alternate_weighting
     )
     expected_weights = expected_lsrpls(
@@ -1794,7 +1794,7 @@ def test_lsrpls_all_above(iteration, one_d, alternate_weighting):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights, exit_early = _weighting._lsrpls(
+    weights, exit_early = weighting._lsrpls(
         y_data - baseline, iteration=iteration, alternate_weighting=alternate_weighting
     )
     expected_weights = expected_lsrpls(y_data, baseline, iteration, alternate_weighting)
@@ -1816,7 +1816,7 @@ def test_lsrpls_all_below(iteration, one_d, alternate_weighting):
         y_data, baseline = baseline_2d_all_below()
 
     with pytest.warns(utils.ParameterWarning):
-        weights, exit_early = _weighting._lsrpls(
+        weights, exit_early = weighting._lsrpls(
             y_data - baseline, iteration=iteration, alternate_weighting=alternate_weighting
         )
     expected_weights = np.zeros_like(y_data)
@@ -1848,7 +1848,7 @@ def test_lsrpls_overflow(one_d, alternate_weighting):
             expected_lsrpls(y_data, baseline, iteration, alternate_weighting)
 
     with np.errstate(over='raise'):
-        weights, exit_early = _weighting._lsrpls(
+        weights, exit_early = weighting._lsrpls(
             y_data - baseline, iteration=iteration, alternate_weighting=alternate_weighting
         )
 
@@ -1868,7 +1868,7 @@ def test_lsrpls_masked(one_d, alternate_weighting):
     expected_weights = np.zeros_like(y_data)
     expected_weights[mask_inv] = partial_weights
 
-    weights, exit_early = _weighting._lsrpls(
+    weights, exit_early = weighting._lsrpls(
         y_data - baseline, iteration=iteration, alternate_weighting=alternate_weighting,
         mask=mask
     )
@@ -1892,7 +1892,7 @@ def test_masked_weighting(one_d):
         weights = np.where(residual > 0, 1., 0.)
         return weights, a, np.full_like(residual, b)
 
-    wrapped_func = _weighting._masked_weighting(func)
+    wrapped_func = weighting._masked_weighting(func)
     residual = np.linspace(-1, 1, 100)
     if not one_d:
         residual = residual.reshape(5, -1)
@@ -1943,7 +1943,7 @@ def test_masked_weighting_dim_mismatch():
     This case arises for some 2D methods that solve a flattened 1D system.
 
     """
-    @_weighting._masked_weighting
+    @weighting._masked_weighting
     def func(residual):
         weights = np.where(residual > 0, 1., 0.)
         return weights
@@ -2025,7 +2025,7 @@ def test_tukey_square_normal(one_d, sigma_func, scale, symmetric):
     else:
         y_data, baseline = baseline_2d_normal()
 
-    weights, exit_early = _weighting._tukey_square(
+    weights, exit_early = weighting._tukey_square(
         y_data - baseline, sigma_func=sigma_func, scale=scale, symmetric=symmetric
     )
     expected_weights_squared = expected_tukey_bisquare(
@@ -2053,7 +2053,7 @@ def test_tukey_square_all_above(one_d, scale, symmetric):
         y_data, baseline = baseline_1d_all_above()
     else:
         y_data, baseline = baseline_2d_all_above()
-    weights, exit_early = _weighting._tukey_square(
+    weights, exit_early = weighting._tukey_square(
         y_data - baseline, scale=scale, symmetric=symmetric
     )
     expected_weights_squared = expected_tukey_bisquare(
@@ -2076,7 +2076,7 @@ def test_tukey_square_all_below(one_d, scale, symmetric):
     else:
         y_data, baseline = baseline_2d_all_below()
 
-    weights, exit_early = _weighting._tukey_square(
+    weights, exit_early = weighting._tukey_square(
         y_data - baseline, scale=scale, symmetric=symmetric
     )
     expected_weights_squared = expected_tukey_bisquare(
@@ -2097,7 +2097,7 @@ def test_tukey_square_masked(one_d, scale, symmetric):
     y_data, baseline, mask = data_and_mask(one_d)
     mask_inv = np.logical_not(mask)
 
-    weights, exit_early = _weighting._tukey_square(
+    weights, exit_early = weighting._tukey_square(
         y_data - baseline, scale=scale, symmetric=symmetric, mask=mask
     )
     partial_weights_squared = expected_tukey_bisquare(
@@ -2116,7 +2116,7 @@ def test_tukey_square_masked(one_d, scale, symmetric):
 def test_tukey_square_non_pos_scale(scale):
     """Ensures a non-positive scale raises an exception."""
     with pytest.raises(ValueError, match='scale must be greater than 0'):
-        _weighting._tukey_square(np.linspace(-1, 1), scale=scale)
+        weighting._tukey_square(np.linspace(-1, 1), scale=scale)
 
 
 @pytest.mark.parametrize(
@@ -2129,4 +2129,4 @@ def test_tukey_square_incorrect_sigma_func_fails(sigma_func_err_msg):
     """Ensures an exception is raised if input sigma_func does not return a positive float."""
     sigma_func, err_msg = sigma_func_err_msg
     with pytest.raises(ValueError, match=err_msg):
-        _weighting._tukey_square(np.linspace(-1, 1), sigma_func=sigma_func)
+        weighting._tukey_square(np.linspace(-1, 1), sigma_func=sigma_func)

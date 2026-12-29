@@ -57,7 +57,7 @@ from scipy.spatial import ConvexHull
 from ._algorithm_setup import _Algorithm, _class_wrapper
 from ._compat import jit
 from ._validation import _check_scalar, _check_scalar_variable
-from ._weighting import _safe_std_mean
+from .weighting import _safe_std_mean
 from .results import WhittakerResult
 from .utils import (
     ParameterWarning, _convert_coef, _deprecate_kwarg, _interp_inplace, gaussian, estimate_window,

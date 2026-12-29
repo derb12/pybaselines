@@ -8,7 +8,7 @@ Created on April 30, 2023
 
 import numpy as np
 
-from .. import _weighting
+from .. import weighting
 from .._compat import diags
 from .._nd.pls import _PLSNDMixin
 from .._validation import _check_optional_array, _check_scalar_variable
@@ -190,7 +190,7 @@ class _Whittaker(_Algorithm2D, _PLSNDMixin):
                 data, weights=None, poly_order=2, calc_vander=True, calc_pinv=True
             )
             baseline = self._polynomial.vandermonde @ (pseudo_inverse @ data.ravel())
-            weights = _weighting._iasls(data - baseline.reshape(self._shape), p=p, mask=self.mask)
+            weights = weighting._iasls(data - baseline.reshape(self._shape), p=p, mask=self.mask)
 
         y, weight_array, whittaker_system = self._setup_whittaker(data, lam, diff_order, weights)
         residual_penalty = diff_penalty_matrix_2d(
@@ -205,7 +205,7 @@ class _Whittaker(_Algorithm2D, _PLSNDMixin):
         success = False
         for i in range(max_iter + 1):
             baseline = whittaker_system.solve(y, weight_array, rhs_extra=p1_y)
-            new_weights = _weighting._iasls(y - baseline, p=p, mask=self.mask)
+            new_weights = weighting._iasls(y - baseline, p=p, mask=self.mask)
             calc_difference = relative_difference(weight_array, new_weights)
             tol_history[i] = calc_difference
             if calc_difference < tol:
@@ -454,7 +454,7 @@ class _Whittaker(_Algorithm2D, _PLSNDMixin):
         for i in range(1, max_iter + 2):
             lhs = partial_penalty + weight_matrix @ partial_penalty_2
             baseline = whittaker_system.direct_solve(lhs, weight_array * y)
-            new_weights, exit_early = _weighting._drpls(y - baseline, iteration=i, mask=self.mask)
+            new_weights, exit_early = weighting._drpls(y - baseline, iteration=i, mask=self.mask)
             if exit_early:
                 i -= 1  # reduce i so that output tol_history indexing is correct
                 break
@@ -667,7 +667,7 @@ class _Whittaker(_Algorithm2D, _PLSNDMixin):
             penalty = alpha_matrix @ whittaker_system.penalty
             baseline = whittaker_system.solve(y, weight_array, penalty=penalty)
             residual = y - baseline
-            new_weights, exit_early, new_alpha = _weighting._aspls(
+            new_weights, exit_early, new_alpha = weighting._aspls(
                 residual, asymmetric_coef=asymmetric_coef, alternate_weighting=alternate_weighting,
                 mask=self.mask
             )

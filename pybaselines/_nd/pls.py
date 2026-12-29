@@ -12,7 +12,7 @@ import warnings
 
 import numpy as np
 
-from .. import _weighting
+from .. import weighting
 from ..utils import (
     ParameterWarning, _masked_convolve, _mollifier_kernel, _wrss, pad_edges, padded_convolve,
     relative_difference
@@ -123,7 +123,7 @@ class _PLSNDMixin:
         success = False
         for i in range(max_iter + 1):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights = _weighting._asls(y - baseline, p=p, mask=self.mask)
+            new_weights = weighting._asls(y - baseline, p=p, mask=self.mask)
             calc_difference = relative_difference(weight_array, new_weights)
             tol_history[i] = calc_difference
             if calc_difference < tol:
@@ -243,7 +243,7 @@ class _PLSNDMixin:
         success = False
         for i in range(1, max_iter + 2):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights, residual_l1_norm, exit_early = _weighting._airpls(
+            new_weights, residual_l1_norm, exit_early = weighting._airpls(
                 y - baseline, iteration=i, normalize_weights=normalize_weights, mask=self.mask
             )
             if exit_early:
@@ -351,7 +351,7 @@ class _PLSNDMixin:
         success = False
         for i in range(max_iter + 1):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights, exit_early = _weighting._arpls(y - baseline, mask=self.mask)
+            new_weights, exit_early = weighting._arpls(y - baseline, mask=self.mask)
             if exit_early:
                 i -= 1  # reduce i so that output tol_history indexing is correct
                 break
@@ -458,7 +458,7 @@ class _PLSNDMixin:
         success = False
         for i in range(1, max_iter + 2):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights, exit_early = _weighting._iarpls(
+            new_weights, exit_early = weighting._iarpls(
                 y - baseline, iteration=i, mask=self.mask
             )
             if exit_early:
@@ -602,7 +602,7 @@ class _PLSNDMixin:
         success = False
         for i in range(max_iter + 1):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights = _weighting._psalsa(y - baseline, p=p, k=k, mask=self.mask)
+            new_weights = weighting._psalsa(y - baseline, p=p, k=k, mask=self.mask)
             calc_difference = relative_difference(weight_array, new_weights)
             tol_history[i] = calc_difference
             if calc_difference < tol:
@@ -767,7 +767,7 @@ class _PLSNDMixin:
         success = False
         for i in range(max_iter + 1):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights = _weighting._derpsalsa(
+            new_weights = weighting._derpsalsa(
                 y - baseline, p=p, k=k, partial_weights=partial_weights, mask=self.mask
             )
             calc_difference = relative_difference(weight_array, new_weights)
@@ -894,7 +894,7 @@ class _PLSNDMixin:
                 if (i, j) != (0, 0):
                     # skip first iteration to ensure coef is not None for early termination
                     penalized_system.coef = old_coef
-                new_weights, exit_early = _weighting._brpls(
+                new_weights, exit_early = weighting._brpls(
                     y - new_baseline, beta=beta, mask=self.mask
                 )
                 if exit_early:
@@ -1043,7 +1043,7 @@ class _PLSNDMixin:
         success = False
         for i in range(1, max_iter + 2):
             baseline = penalized_system.solve(y, weight_array)
-            new_weights, exit_early = _weighting._lsrpls(
+            new_weights, exit_early = weighting._lsrpls(
                 y - baseline, iteration=i, alternate_weighting=alternate_weighting, mask=self.mask
             )
             if exit_early:
@@ -1180,7 +1180,7 @@ class _PLSNDMixin:
                 )
             for _ in range(2):
                 baseline = penalized_system.solve(y, weight_array)
-                weight_array = _weighting._asls(y - baseline, p=p, mask=self.mask)
+                weight_array = weighting._asls(y - baseline, p=p, mask=self.mask)
 
         residual = y - baseline
         # the 0.2 * std(residual) is an "okay" starting sigma estimate
@@ -1193,7 +1193,7 @@ class _PLSNDMixin:
         tol_history = np.empty(max_iter + 1)
         success = False
         for i in range(max_iter + 1):
-            posterior_prob_noise, sigma, fraction_noise, fraction_positive = _weighting._em(
+            posterior_prob_noise, sigma, fraction_noise, fraction_positive = weighting._em(
                 residual, sigma=sigma, fraction_noise=fraction_noise,
                 fraction_positive=fraction_positive, symmetric=symmetric, mask=self.mask
             )
@@ -1318,7 +1318,7 @@ class _PLSNDMixin:
                 success = True
                 break
             old_coef = penalized_system.coef
-            weight_array = _weighting._quantile(
+            weight_array = weighting._quantile(
                 y - baseline, quantile=quantile, eps=eps, mask=self.mask
             )
 

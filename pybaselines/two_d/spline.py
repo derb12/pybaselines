@@ -9,7 +9,7 @@ Created on April 25, 2023
 
 import numpy as np
 
-from .. import _weighting
+from .. import weighting
 from .._nd.pls import _PLSNDMixin
 from .._validation import _check_spline_degree
 from ..results import PSplineResult2D
@@ -362,7 +362,7 @@ class _Spline(_Algorithm2D, _PLSNDMixin):
                 data, weights=None, poly_order=2, calc_vander=True, calc_pinv=True
             )
             baseline = self._polynomial.vandermonde @ (pseudo_inverse @ data.ravel())
-            weights = _weighting._iasls(data - baseline.reshape(self._shape), p=p, mask=self.mask)
+            weights = weighting._iasls(data - baseline.reshape(self._shape), p=p, mask=self.mask)
 
         y, weight_array, pspline = self._setup_spline(
             data, weights, spline_degree, num_knots, True, diff_order, lam
@@ -381,7 +381,7 @@ class _Spline(_Algorithm2D, _PLSNDMixin):
         success = False
         for i in range(max_iter + 1):
             baseline = pspline.solve(y, weight_array, rhs_extra=partial_rhs)
-            new_weights = _weighting._iasls(y - baseline, p=p, mask=self.mask)
+            new_weights = weighting._iasls(y - baseline, p=p, mask=self.mask)
             calc_difference = relative_difference(weight_array, new_weights)
             tol_history[i] = calc_difference
             if calc_difference < tol:

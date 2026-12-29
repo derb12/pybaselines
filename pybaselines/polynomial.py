@@ -52,7 +52,7 @@ from ._compat import _HAS_NUMBA, jit
 from .utils import (
     ParameterWarning, _convert_coef, _deprecate_kwarg, _interp_inplace, relative_difference
 )
-from ._weighting import _tukey_square
+from .weighting import _tukey_square
 
 
 class _Polynomial(_Algorithm, polynomial_nd._PolynomialNDMixin):
