@@ -12,10 +12,59 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
-from pybaselines import utils, Baseline
+from pybaselines import utils, Baseline, Baseline2D
 from pybaselines.two_d import optimizers, polynomial
 
 from ..base_tests import BaseTester2D, InputWeightsMixin, ensure_deprecation
+
+
+class CustomBaseline2D(Baseline2D):
+    """Custom class for testing that optimizers work for Baseline2D subclasses."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._called = False
+
+    def custom_pls_func(self, data, lam=1, diff_order=2, weights=None, **kwargs):
+        """
+        Method to emulated weighted penalized least squares methods.
+
+        Should work with the following optimizers:
+
+            * collab_pls
+            * optimize_extended_range
+            * custom_bc
+            * optimize_pls
+            * individual_axes
+
+        """
+        self._called = True
+        assert isinstance(data, np.ndarray)
+
+        # define a result object with an 'edf' method to work with optimize_pls with GCV
+        class Res:
+            def edf(self, n_samples=0):
+                return 5
+
+        return np.ones_like(data), {'weights': np.ones_like(data), 'result': Res()}
+
+    def custom_poly_func(self, data, poly_order=1, weights=None, *args, **kwargs):
+        """
+        Method to emulated weighted polynomial methods.
+
+        Should work with the following optimizers:
+
+            * collab_pls
+            * optimize_extended_range
+            * adaptive_minmax
+            * custom_bc
+            * individual_axes
+
+        """
+        self._called = True
+        assert isinstance(data, np.ndarray)
+        return np.ones_like(data), {'weights': np.ones_like(data)}
+
 
 
 class OptimizerInputWeightsMixin(InputWeightsMixin):
@@ -169,6 +218,25 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
             np.repeat(params_single['weights'][None, :], repeats, axis=0),
             atol=1e-15, rtol=1e-15
         )
+
+    @pytest.mark.parametrize('average_dataset', (True, False))
+    @pytest.mark.parametrize('method', ('custom_pls_func', 'custom_poly_func'))
+    def test_subclassing(self, method, average_dataset):
+        """Ensures this method works with methods defined in Baseline2D subclasses."""
+        fitter = CustomBaseline2D(self.x, self.z)
+        assert not fitter._called
+        fit, params = getattr(fitter, self.func_name)(
+            self.y, method=method, average_dataset=average_dataset
+        )
+        assert fitter._called
+
+        for key in list(self.checked_keys) + ['method_params']:
+            assert key in params
+        assert 'weights' in params['method_params']
+        # both methods just output ones for both fits and weights
+        assert_array_equal(fit, np.ones(self.y.shape))
+        assert_array_equal(params['average_weights'], np.ones(self.y.shape[1:]))
+        assert_array_equal(params['method_params']['weights'], np.ones(self.y.shape))
 
 
 @pytest.mark.parametrize(
@@ -356,6 +424,21 @@ class TestAdaptiveMinMax(OptimizersTester, InputWeightsMixin):
             additional_method_keys=additional_method_keys,
             method_kwargs={'return_coef': return_coef}
         )
+
+    @pytest.mark.parametrize('method', ('custom_poly_func',))
+    def test_subclassing(self, method):
+        """Ensures this method works with methods defined in Baseline2D subclasses."""
+        fitter = CustomBaseline2D(self.x, self.z)
+        assert not fitter._called
+        fit, params = getattr(fitter, self.func_name)(self.y, method=method)
+        assert not fitter._called  # should spawn a new fitter since it varies poly_order
+
+        for key in list(self.checked_keys) + ['method_params']:
+            assert key in params
+        assert 'weights' in params['method_params']
+        # both methods just output ones for both fits and weights
+        assert_array_equal(fit, np.ones(self.y.shape))
+        assert_array_equal(params['method_params']['weights'], np.ones((4, *self.y.shape)))
 
 
 class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
@@ -586,6 +669,21 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
                 individual_fits[i] += fitter.modpoly(row)[0]
 
         assert_allclose(fit, individual_fits, atol=1e-15, rtol=1e-15)
+
+    @pytest.mark.parametrize('method', ('asls', 'modpoly'))
+    def test_subclassing(self, method):
+        """Ensures this method works with methods defined in Baseline2D subclasses."""
+        fitter = CustomBaseline2D(self.x, self.z)
+        assert not fitter._called
+        fit, params = getattr(fitter, self.func_name)(self.y, method=method)
+        assert fitter._called
+
+        for key in list(self.checked_keys) + ['method_params']:
+            assert key in params
+        assert 'weights' in params['method_params']
+        # both methods just output ones for both fits and weights
+        assert_array_equal(fit, np.ones(self.y.shape))
+        assert_array_equal(params['method_params']['weights'], np.ones(self.y.shape))
 
 
 class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
