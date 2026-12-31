@@ -12,10 +12,10 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
-from pybaselines.two_d import api, morphological, optimizers, polynomial, smooth, spline, whittaker
+from pybaselines import Baseline2D
+from pybaselines.two_d import morphological, optimizers, polynomial, smooth, spline, whittaker
 
-from ..base_tests import get_data2d, check_param_keys, ensure_deprecation
-from ..test_api import get_public_methods
+from ..base_tests import get_data2d, get_public_methods, check_param_keys, ensure_deprecation
 
 
 _ALL_CLASSES = (
@@ -92,7 +92,7 @@ def pickle_and_check(fitter, banded_solver, polynomial, spline_basis, validated_
 class TestBaseline2D:
     """Class for testing the Baseline2D class."""
 
-    algorithm_base = api.Baseline2D
+    algorithm_base = Baseline2D
 
     @classmethod
     def setup_class(cls):
@@ -147,7 +147,7 @@ class TestBaseline2D:
 
     def test_method_availability(self):
         """Ensures all public algorithms are available through the Baseline class."""
-        total_methods_list = get_public_methods(api.Baseline2D)
+        total_methods_list = get_public_methods(Baseline2D)
         total_methods = set(total_methods_list)
 
         # ensure no repeated methods
@@ -162,20 +162,6 @@ class TestBaseline2D:
 
         # no additional methods should be available
         assert len(total_methods) == 0
-
-    def test_get_method(self):
-        """Ensures the get_method helper function works as intended."""
-        method = self.algorithm._get_method('asls')
-        assert method == self.algorithm.asls
-
-        # also ensure capitalization does not matter
-        method2 = self.algorithm._get_method('AsLS')
-        assert method2 == self.algorithm.asls
-
-    def test_get_method_fails(self):
-        """Ensures the get_method helper function fails when an incorrect name is given."""
-        with pytest.raises(AttributeError):
-            self.algorithm._get_method('aaaaaaaaaaaaa')
 
     @pytest.mark.parametrize('input_x', (True, False))
     @pytest.mark.parametrize('input_z', (True, False))

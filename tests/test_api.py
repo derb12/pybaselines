@@ -13,10 +13,11 @@ from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
 from pybaselines import (
-    api, classification, misc, morphological, optimizers, polynomial, smooth, spline, whittaker
+    Baseline, classification, misc, morphological, optimizers, polynomial, smooth, spline,
+    whittaker
 )
 
-from .base_tests import get_data, check_param_keys, ensure_deprecation
+from .base_tests import get_data, get_public_methods, check_param_keys, ensure_deprecation
 
 
 _ALL_CLASSES = (
@@ -29,31 +30,6 @@ _ALL_CLASSES = (
     spline._Spline,
     whittaker._Whittaker
 )
-
-
-def get_public_methods(klass):
-    """
-    Gets all public methods from a class.
-
-    Parameters
-    ----------
-    klass : class
-        The class to use.
-
-    Returns
-    -------
-    methods : list[str, ...]
-        The list of all public methods of the input class.
-
-    """
-    methods = []
-    for method in dir(klass):
-        if not (
-            method.startswith('_')
-            or method in ('mask', 'pentapy_solver', 'banded_solver')
-        ):
-            methods.append(method)
-    return methods
 
 
 # will be like [('asls', whittaker._Whittaker), ('modpoly', polynomial._Polynomial), ...]
@@ -112,7 +88,7 @@ def pickle_and_check(fitter, banded_solver, polynomial, spline_basis, validated_
 class TestBaseline:
     """Class for testing the Baseline class."""
 
-    algorithm_base = api.Baseline
+    algorithm_base = Baseline
 
     @classmethod
     def setup_class(cls):
@@ -168,7 +144,7 @@ class TestBaseline:
 
     def test_method_availability(self):
         """Ensures all public algorithms are available through the Baseline class."""
-        total_methods_list = get_public_methods(api.Baseline)
+        total_methods_list = get_public_methods(Baseline)
         total_methods = set(total_methods_list)
 
         # ensure no repeated methods
@@ -186,7 +162,7 @@ class TestBaseline:
 
     def test_method_and_function_availability(self):
         """Ensures all Baseline methods are also available as functions."""
-        total_methods = get_public_methods(api.Baseline)
+        total_methods = get_public_methods(Baseline)
 
         total_functions = []
         for module in (
@@ -206,20 +182,6 @@ class TestBaseline:
         # libraries, so just check that each method from Baseline is in total_functions
         for method in total_methods:
             assert method in total_functions
-
-    def test_get_method(self):
-        """Ensures the get_method helper function works as intended."""
-        method = self.algorithm._get_method('asls')
-        assert method == self.algorithm.asls
-
-        # also ensure capitalization does not matter
-        method2 = self.algorithm._get_method('AsLS')
-        assert method2 == self.algorithm.asls
-
-    def test_get_method_fails(self):
-        """Ensures the get_method helper function fails when an incorrect name is given."""
-        with pytest.raises(AttributeError):
-            self.algorithm._get_method('aaaaaaaaaaaaa')
 
     @pytest.mark.parametrize('input_x', (True, False))
     def test_ensure_pickleable(self, input_x):

@@ -422,6 +422,28 @@ def snr_to_sigma(snr, signal):
     return np.sqrt(signal_power / (10.**(snr / 10)))
 
 
+def get_public_methods(klass):
+    """
+    Gets all public methods from a class.
+
+    Parameters
+    ----------
+    klass : class
+        The class to use.
+
+    Returns
+    -------
+    methods : list[str, ...]
+        The list of all public methods of the input class.
+
+    """
+    methods = []
+    for (method_name, method) in inspect.getmembers(klass):
+        if inspect.isfunction(method) and not method_name.startswith('_'):
+            methods.append(method_name)
+    return methods
+
+
 class DummyModule:
     """A dummy object to serve as a fake module."""
 
