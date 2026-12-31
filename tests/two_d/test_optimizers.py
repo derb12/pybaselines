@@ -493,24 +493,22 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
             **self.kwargs
         )
 
-        # use relatively low tolerances since the fits are independent of each other
-        # so they are not guaranteed to be the same
         for key in self.weight_keys:
             if check_rows:
                 assert_allclose(
                     regular_output_params['params_rows'][key],
                     self.reverse_array(reverse_output_params['params_rows'][key]),
-                    rtol=1e-6, atol=1e-6
+                    rtol=1e-16, atol=1e-16
                 )
             if check_columns:
                 assert_allclose(
                     regular_output_params['params_columns'][key],
                     self.reverse_array(reverse_output_params['params_columns'][key]),
-                    rtol=1e-6, atol=1e-6
+                    rtol=1e-16, atol=1e-16
                 )
 
         assert_allclose(
-            regular_output, self.reverse_array(reverse_output), rtol=1e-6, atol=1e-6
+            regular_output, self.reverse_array(reverse_output), rtol=1e-16, atol=1e-16
         )
 
     def test_method_kwargs_too_large_fails(self):
