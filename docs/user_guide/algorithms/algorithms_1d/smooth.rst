@@ -7,8 +7,13 @@ Introduction
 
 Smoothing algorithms use moving-window based smoothing operations such as moving averages,
 moving medians, and Savitzky-Golay filtering to eliminate peaks and leave only the baseline.
-A basic demonstration of this peak-smoothing effect is shown below for a 15-point moving
-average iteratively applied to a dataset with a single peak.
+
+Most smoothing-based methods will perform the smoothing, then use
+:ref:`thresholding <thresholding-explanation>` to define the next iteration's data for smoothing
+as the minimum of the smoothed data and the current data. A basic demonstration of the resulting
+peak-smoothing effect is shown below using a moving average as the smoothing operation, with the
+top figure showing thresholding for a single iteration and the bottom figure showing subsequent
+iterations with the peak region eventually being filtered out.
 
 .. plot::
    :align: center
@@ -25,17 +30,22 @@ average iteratively applied to a dataset with a single peak.
     noise = np.random.default_rng(1).normal(0, 0.2, x.size)
     y = gaussian(x, 15, 500, 8) + noise
 
-    fig, ax = plt.subplots(tight_layout={'pad': 0.2})
+    fig, (ax, ax2) = plt.subplots(nrows=2, tight_layout={'pad': 0.2})
     ax.plot(y, label='data')
-    for i in range(51):
-        fit = uniform_filter1d(y, 15)
-        if i % 10 == 0:
-            ax.plot(fit, label=f'iteration {i + 1}')
-        y = fit#np.minimum(y, fit)
+    ax2.plot(y, label='data')
+    for i in range(16):
+        fit = uniform_filter1d(y, 21)
+        y = np.minimum(y, fit)
+        if i % 5 == 0:
+            ax2.plot(y, label=f'iteration {i + 1}')
+        if i == 0:
+            ax.plot(fit, label='smoothed')
+            ax.plot(y, label='min(data, smoothed)')
 
-    ax.set_yticks([])
-    ax.set_xticks([])
-    ax.legend()
+    for axis in (ax, ax2):
+        axis.set_yticks([])
+        axis.set_xticks([])
+        axis.legend()
 
     plt.show()
 
