@@ -703,18 +703,92 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
 
     @pytest.mark.parametrize('method', ('asls', 'modpoly'))
     def test_subclassing(self, method):
-        """Ensures this method works with methods defined in Baseline2D subclasses."""
+        """Ensures this method works with Baseline2D subclasses."""
         fitter = CustomBaseline2D(self.x, self.z)
         assert not fitter._called
         fit, params = getattr(fitter, self.func_name)(self.y, method=method)
-        assert fitter._called
+        assert not fitter._called  # only calls the given 1D class
 
-        for key in list(self.checked_keys) + ['method_params']:
+        # should be the same as just using Baseline2D
+        expected_fit, expected_params = self.class_func(self.y, method=method)
+        assert_allclose(fit, expected_fit, rtol=1e-16, atol=1e-16)
+        for key, val in expected_params.items():
             assert key in params
-        assert 'weights' in params['method_params']
+            if 'params' not in key:
+                assert_allclose(
+                    np.asarray(params[key]), np.asarray(val), rtol=1e-16, atol=1e-16
+                )
+            else:
+                for k, v in val.items():
+                    assert k in params[key]
+                    if k not in ('tol_history', 'result'):
+                        assert_allclose(
+                            np.asarray(params[key][k]), np.asarray(v), rtol=1e-16, atol=1e-16
+                        )
+
+    @pytest.mark.parametrize('baseline_subclass', (True, False))
+    def test_subclassing_1D(self, baseline_subclass):
+        """Ensures this method works with a given Baseline subclass."""
+
+        class CustomBaseline(Baseline if baseline_subclass else object):
+            """Custom class for testing that individual_axes works for Baseline subclasses."""
+
+            calls = 0
+
+            def func(self, data, **kwargs):  # noqa: D102
+                assert isinstance(data, np.ndarray)
+                self.__class__.calls += 1
+                assert data.ndim == 1
+                return np.ones_like(data), {'weights': np.ones_like(data)}
+
+        assert issubclass(CustomBaseline, Baseline) == baseline_subclass
+        assert CustomBaseline.calls == 0
+        fitter = CustomBaseline2D(self.x, self.z)
+        assert not fitter._called  # only calls the given 1D class
+
+        if not baseline_subclass:
+            with pytest.raises(
+                ValueError, match='class_1d must be Baseline or a subclass of Baseline'
+            ):
+                fit, params = self.class_func(
+                    self.y, method='func', class_1d=CustomBaseline
+                )
+            return
+
+        fit, params = self.class_func(self.y, method='func', class_1d=CustomBaseline)
+        assert not fitter._called  # calls go to 1D class
+        assert CustomBaseline.calls == sum(self.y.shape)
+
+        for key in (
+            list(self.checked_keys)
+            + ['params_rows', 'params_columns', 'baseline_rows', 'baseline_columns']
+        ):
+            assert key in params
+        assert 'weights' in params['params_rows']
+        assert 'weights' in params['params_columns']
         # both methods just output ones for both fits and weights
-        assert_array_equal(fit, np.ones(self.y.shape))
-        assert_array_equal(params['method_params']['weights'], np.ones(self.y.shape))
+        # each baseline is 1, so adding both rows and columns makes the baseline 2
+        assert_array_equal(fit, np.full(self.y.shape, 2))
+        for key in ('baseline_rows', 'baseline_columns'):
+            assert_array_equal(params[key], np.ones(self.y.shape))
+        for key in ('params_rows', 'params_columns'):
+            expected_shape = self.y.T.shape if 'rows' in key else self.y.shape
+            assert_array_equal(params[key]['weights'], np.ones(expected_shape))
+
+    @pytest.mark.parametrize('custom_class', (False, True))
+    def test_unknown_method_fails(self, custom_class):
+        """Ensures method fails when an unknown baseline method is given."""
+        kwargs = {}
+        if custom_class:
+            class B(Baseline):
+                pass
+
+            kwargs['class_1d'] = B
+            name = 'B'
+        else:
+            name = 'Baseline'
+        with pytest.raises(AttributeError, match=f"'{name}' object has no attribute 'aaaaa'"):
+            self.class_func(self.y, method='aaaaa', **kwargs)
 
 
 class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):

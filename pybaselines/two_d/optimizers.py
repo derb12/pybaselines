@@ -159,7 +159,8 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
         return np.maximum.reduce(baselines), params
 
     @_Algorithm2D._handle_io(skip_sorting=True, mask_support=0)
-    def individual_axes(self, data, axes=(0, 1), method='asls', method_kwargs=None):
+    def individual_axes(self, data, axes=(0, 1), method='asls', method_kwargs=None,
+                        class_1d=Baseline):
         """
         Applies a one dimensional baseline correction method along each row and/or column.
 
@@ -179,6 +180,9 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
             function for each axis in `axes`. A single dictionary designates that the same
             keyword arguments will be used for each axis. Default is None, which will use an
             empty dictionary.
+        class_1d : Baseline, optional
+            The class for performing the one dimensional fits along each row and/or column.
+            Must be :class:`~.Baseline` or a subclass of ``Baseline``.
 
         Returns
         -------
@@ -202,7 +206,8 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
         ------
         ValueError
             Raised if `method_kwargs` is a sequence with length greater than `axes` or if
-            the values in `axes` are duplicates.
+            the values in `axes` are duplicates. Also raised if `class_1d` is not a subclass
+            of ``Baseline``.
 
         Notes
         -----
@@ -231,6 +236,8 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
             method_kwargs = [method_kwargs[0]] * num_axes
         elif len(method_kwargs) != num_axes:
             raise ValueError('Method kwargs must have the same length as the input axes')
+        if not issubclass(class_1d, Baseline):
+            raise ValueError('class_1d must be Baseline or a subclass of Baseline')
 
         keys = ('rows', 'columns')
         baseline = np.zeros(self._shape)
@@ -250,7 +257,7 @@ class _Optimizers(_Algorithm2D, _OptimizersNDMixin):
                         axis_data = axis_data[inverted_order.ravel()]
                 elif axis == 0:
                     axis_data = axis_data[self._inverted_order]
-            fitter = Baseline(
+            fitter = class_1d(
                 axis_data, check_finite=self._check_finite,
                 assume_sorted=self._sort_order is None,
                 output_dtype=self._dtype
