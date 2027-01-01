@@ -526,6 +526,37 @@ class TestIndividualAxes(OptimizersTester, OptimizerInputWeightsMixin):
 
         super().test_output(additional_keys=additional_keys, axes=axes, check_method_params=False)
 
+    @pytest.mark.parametrize('axes', ((0, 1), (1, 0), 0, 1))
+    @pytest.mark.parametrize('method', ('asls', 'aspls'))
+    def test_output_params_shape(self, axes, method):
+        """Checks the shape of the output parameters.
+
+        Somewhat goofy, but for a given data of shape (M, N), the output parameters like
+        weights will be shape (M, N) for fits along the columns ('params_columns') and
+        shape (N, M) for fits along the rows ('params_rows'). Justifiable since
+        ``params['params_rows']['weights'] should have `N` entries, each with shape (M,).
+
+        The very goofy part is the output 'baseline_columns' and 'baseline_rows' parameters
+        are both shape (M, N), but changing would be a breaking change... so just test to
+        ensure the goofiness is maintained.
+
+        """
+        fit, params = self.class_func(self.y, method=method, axes=axes)
+
+        param_keys = ['weights']
+        if method == 'aspls':
+            param_keys.append('alpha')
+        for key in ('params_rows', 'params_columns'):
+            if key in params:
+                expected_shape = self.y.T.shape if 'rows' in key else self.y.shape
+                for param_key in param_keys:
+                    assert np.array(params[key][param_key]).shape == expected_shape
+
+        for key in ('baseline_columns', 'baseline_rows'):
+            if key in params:
+                assert isinstance(params[key], np.ndarray)
+                assert params[key].shape == self.y.shape
+
     @pytest.mark.parametrize('axes', (0, 1, [0], [1], (0, 1), [1, 0]))
     def test_input_weights(self, axes):
         """Ensures arrays are correctly sorted within the function."""
