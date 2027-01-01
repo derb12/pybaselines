@@ -136,6 +136,11 @@ class OptimizersTester(BaseTester2D):
             additional_keys=added_keys, optimizer_keys=optimizer_keys, **kwargs
         )
 
+    def test_unknown_method_fails(self):
+        """Ensures method fails when an unknown baseline method is given."""
+        with pytest.raises(AttributeError, match='aaaaa is not a valid method'):
+            self.class_func(self.y, method='aaaaa')
+
 
 class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
     """Class for testing collab_pls baseline."""
@@ -164,11 +169,6 @@ class TestCollabPLS(OptimizersTester, OptimizerInputWeightsMixin):
     def test_all_methods(self, method):
         """Ensures all available methods work."""
         self.class_func(self.y, method=method)
-
-    def test_unknown_method_fails(self):
-        """Ensures function fails when an unknown function is given."""
-        with pytest.raises(AttributeError):
-            self.class_func(self.y, method='unknown function')
 
     @pytest.mark.parametrize('method', ('mor', 'rolling_ball', 'noise_median'))
     def test_disallowed_method_fails(self, method):
@@ -342,11 +342,6 @@ class TestAdaptiveMinMax(OptimizersTester, InputWeightsMixin):
         ):
             assert_array_equal(weights, expected_weights[index])
             assert_array_equal(weights, explicit_weights)
-
-    def test_unknown_method_fails(self):
-        """Ensures function fails when an unknown function is given."""
-        with pytest.raises(AttributeError):
-            self.class_func(self.y, method='unknown')
 
     @pytest.mark.parametrize('method', ('mor', 'rolling_ball', 'noise_median'))
     def test_disallowed_method_fails(self, method):
@@ -839,11 +834,6 @@ class TestOptimizePLS(OptimizersTester, OptimizerInputWeightsMixin):
 
         assert isinstance(output[1]['optimal_parameter'], tuple)
         assert len(output[1]['optimal_parameter']) == 2
-
-    def test_unknown_method_fails(self):
-        """Ensures method fails when an unknown baseline method is given."""
-        with pytest.raises(AttributeError):
-            self.class_func(self.y, method='aaaaa')
 
     @pytest.mark.parametrize('method', ('mor', 'rolling_ball', 'modpoly'))
     def test_disallowed_method_fails(self, method):

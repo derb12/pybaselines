@@ -993,7 +993,7 @@ class _Algorithm:
         """
         self_has = hasattr(self, method)
 
-        # if self is a Baseline class, can just use its method
+        # if self is a Baseline class or subclass, can just use its method
         if self_has and not ensure_new:
             class_object = self
         else:
